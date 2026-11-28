@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
+import { botao } from "../components/ui";
+import { DnaWorkLogo } from "../components/dna-work-logo";
 
 type Modalidade = "clt" | "estagio";
 type Clausula = { titulo: string; texto: string };
@@ -475,29 +477,29 @@ export function CadastroPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f6f4f7] text-[#24182d]">
-      <header className="border-b border-[#eee9f2] bg-white">
+    <div className="min-h-dvh bg-app text-ink">
+      <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-[76px] max-w-6xl items-center justify-between px-4 sm:px-8">
           <div className="flex items-center gap-3">
-            <img src="/logo-mono.png" alt="DNA Work" className="h-10 w-16 object-contain" />
-            <span className="hidden h-7 w-px bg-[#e9e2ee] sm:block" />
+            <DnaWorkLogo altura={26} />
+            <span className="hidden h-7 w-px bg-sunken sm:block" />
             <span className="hidden sm:block">
               <strong className="block text-sm">Portal de empresas</strong>
-              <small className="text-[11px] text-[#8c7d95]">Cadastro de nova empresa</small>
+              <small className="text-[11px] text-subtle">Cadastro de nova empresa</small>
             </span>
           </div>
-          <Link to="/login" className="rounded-[10px] border border-[#e9e2ee] px-4 py-2 text-sm font-bold text-[#6a4b84]">Entrar</Link>
+          <Link to="/login" className={botao("secondary", "botao", "sm")}>Entrar</Link>
         </div>
       </header>
       <main className="cadastro-enter mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:py-12">
         <div>
-          <p className="inline-flex rounded-full border border-[#e7dff0] bg-white px-3 py-1 text-xs font-bold tracking-wide text-[#6a4b84]">Recrutamento inteligente para sua empresa</p>
+          <p className="inline-flex rounded-full border border-line bg-surface px-3 py-1 text-xs font-bold tracking-wide text-link">Recrutamento inteligente para sua empresa</p>
           <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl">Sua próxima contratação<br /><span className="text-[#6a4b84]">começa aqui.</span></h1>
-              <p className="mt-2 max-w-xl text-sm text-[#6f6578]">Cadastre sua empresa, conte o que precisa e receba o acesso ao portal para acompanhar a primeira vaga.</p>
+              <h1 className="font-display text-[32px] font-bold leading-[38px] text-ink sm:text-[40px] sm:leading-[46px]">Sua próxima contratação<br /><span className="text-link">começa aqui.</span></h1>
+              <p className="mt-2 max-w-xl text-sm text-muted">Cadastre sua empresa, conte o que precisa e receba o acesso ao portal para acompanhar a primeira vaga.</p>
             </div>
-            <p className="text-sm text-[#86798e]">Cadastro simples, em três etapas</p>
+            <p className="text-sm text-subtle">Cadastro simples, em três etapas</p>
           </div>
 
           <ol className="mt-6 grid gap-2 sm:grid-cols-3">
@@ -507,28 +509,28 @@ export function CadastroPage() {
               const ativa = etapa === numero;
               const largura = etapa > numero ? 100 : ativa ? atual.percentual : 0;
               return (
-                <li key={nome} className={`relative overflow-hidden rounded-2xl border bg-white px-3 py-3 ${ativa ? "border-[#6a4b84]" : "border-[#eee9f2]"}`}>
+                <li key={nome} className={`relative overflow-hidden rounded-[20px] border bg-surface px-3 py-3 ${ativa ? "border-primary" : "border-line"}`}>
                   <div className="flex items-center gap-3">
-                    <span className={`grid h-8 w-8 place-items-center rounded-full border text-sm font-bold ${feita || ativa ? "cadastro-pop border-[#6a4b84] bg-[#6a4b84] text-white" : "border-[#e7dff0] text-[#8c7d95]"}`}>{feita ? "✓" : numero}</span>
+                    <span className={`grid h-8 w-8 place-items-center rounded-full border text-sm font-bold ${feita ? "cadastro-pop border-ink bg-ink text-surface" : ativa ? "cadastro-pop border-primary bg-primary text-on-primary" : "border-control text-muted"}`}>{feita ? "✓" : numero}</span>
                     <span>
-                      <small className="block text-[10px] font-bold tracking-wide text-[#8c7d95]">ETAPA 0{numero}</small>
+                      <small className="block text-[10px] font-bold tracking-wide text-subtle">ETAPA 0{numero}</small>
                       <strong className="text-sm">{nome}</strong>
                     </span>
                   </div>
-                  <span className="absolute inset-x-3 bottom-2 h-[3px] overflow-hidden rounded-full bg-[#eae2ef]"><i className="cadastro-meter block h-full rounded-full bg-[#795799]" style={{ width: `${largura}%` }} /></span>
+                  <span className="absolute inset-x-3 bottom-2 h-[3px] overflow-hidden rounded-full bg-sunken"><i className="cadastro-meter block h-full rounded-full bg-primary" style={{ width: `${largura}%` }} /></span>
                 </li>
               );
             })}
           </ol>
-          <div className="mt-3 flex items-center justify-between text-sm text-[#6f6578]">
+          <div className="mt-3 flex items-center justify-between text-sm text-muted">
             <span aria-live="polite">{etapa === 4 ? "Todas as etapas concluídas" : `Etapa ${etapa} de 3 · ${ETAPAS[etapa - 1]}`}</span>
-            <span className={atual.percentual === 100 ? "font-bold text-[#2f7d4a]" : ""}>{etapa === 4 ? "100%" : atual.percentual === 100 ? "Pronto para continuar" : `${atual.prontos} de ${atual.total} campos`}</span>
+            <span className={atual.percentual === 100 ? "font-bold text-success" : ""}>{etapa === 4 ? "100%" : atual.percentual === 100 ? "Pronto para continuar" : `${atual.prontos} de ${atual.total} campos`}</span>
           </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#eae2ef]" role="progressbar" aria-label="Progresso geral do cadastro" aria-valuemin={0} aria-valuemax={100} aria-valuenow={geral}>
-            <div className="cadastro-meter h-full rounded-full bg-[#6a4b84]" style={{ width: `${geral}%` }} />
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label="Progresso geral do cadastro" aria-valuemin={0} aria-valuemax={100} aria-valuenow={geral}>
+            <div className="cadastro-meter h-full rounded-full bg-primary" style={{ width: `${geral}%` }} />
           </div>
 
-          <form className={`mt-4 rounded-3xl border border-[#eee9f2] bg-white p-4 shadow-sm sm:p-6 ${saindo ? "cadastro-stage-out" : "cadastro-stage-in"}`} onSubmit={continuar} noValidate>
+          <form className={`mt-4 rounded-[24px] border border-line bg-surface p-5 shadow-card sm:p-6 ${saindo ? "cadastro-stage-out" : "cadastro-stage-in"}`} onSubmit={continuar} noValidate>
             <input className="absolute -left-[9999px] h-0 w-0" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={form.website} onChange={(event) => definir("website", event.target.value)} />
             {etapa === 1 ? (
               <section>
@@ -536,31 +538,31 @@ export function CadastroPage() {
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Campo label="CNPJ" obrigatorio erro={erros.cnpj} className="sm:col-span-2">
                     <input className={entrada(erros.cnpj)} inputMode="numeric" autoComplete="off" autoFocus maxLength={18} placeholder="00.000.000/0000-00" aria-label="CNPJ" value={form.cnpj} onChange={(event) => trocarCnpj(event.target.value)} />
-                    {consultando ? <span className="text-xs font-normal text-[#8c7d95]" aria-live="polite">Buscando os dados da empresa…</span> : null}
+                    {consultando ? <span className="text-xs font-normal text-subtle" aria-live="polite">Buscando os dados da empresa…</span> : null}
                   </Campo>
                 </div>
                 {modoEmpresa === "encontrado" ? (
-                  <div className="cadastro-stage-in mt-4 rounded-2xl border border-[#e7dff0] bg-[#f7f2fa] p-4 text-sm">
+                  <div className="cadastro-stage-in mt-4 rounded-[20px] border border-line bg-orange-50 p-4 text-sm">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <small className="text-[11px] font-bold tracking-wide text-[#2f7d4a]">✓ EMPRESA ENCONTRADA</small>
+                        <small className="text-[11px] font-bold tracking-wide text-success">✓ EMPRESA ENCONTRADA</small>
                         <strong className="block text-base">{form.fantasia || form.razao}</strong>
-                        {form.fantasia && form.fantasia !== form.razao ? <span className="block text-[#6f6578]">{form.razao}</span> : null}
+                        {form.fantasia && form.fantasia !== form.razao ? <span className="block text-muted">{form.razao}</span> : null}
                       </div>
-                      <button type="button" className="text-sm font-bold text-[#6a4b84] underline" onClick={() => { setModoEmpresa("manual"); setFaltando([]); }}>Corrigir dados</button>
+                      <button type="button" className="text-sm font-bold text-link underline" onClick={() => { setModoEmpresa("manual"); setFaltando([]); }}>Corrigir dados</button>
                     </div>
-                    <p className="mt-2 text-[#4c3d58]">{[enderecoEmpresa, form.complemento.trim(), [form.cidade, form.uf].filter(Boolean).join("/"), form.cep].filter(Boolean).join(" · ")}</p>
-                    {form.telefone && !faltando.includes("telefone") ? <p className="text-[#4c3d58]">{form.telefone}</p> : null}
+                    <p className="mt-2 text-ink">{[enderecoEmpresa, form.complemento.trim(), [form.cidade, form.uf].filter(Boolean).join("/"), form.cep].filter(Boolean).join(" · ")}</p>
+                    {form.telefone && !faltando.includes("telefone") ? <p className="text-ink">{form.telefone}</p> : null}
                   </div>
                 ) : null}
                 {modoEmpresa !== "pendente" && camposVisiveis ? (
                   <>
-                    {modoEmpresa === "encontrado" ? <p className="mb-3 mt-6 text-sm font-bold text-[#6a4b84]">Complete o que a Receita não informou</p> : null}
+                    {modoEmpresa === "encontrado" ? <p className="mb-3 mt-6 text-sm font-bold text-link">Complete o que a Receita não informou</p> : null}
                     <div className={`cadastro-stage-in grid gap-4 sm:grid-cols-2 ${modoEmpresa === "manual" ? "mt-4" : ""}`}>
                       {mostrar("razao") ? (<Campo label="Razão social" obrigatorio erro={erros.razao}><input className={entrada(erros.razao)} maxLength={255} placeholder="Nome jurídico da empresa" aria-label="Razão social" value={form.razao} onChange={(event) => definir("razao", texto(event.target.value, 255))} /></Campo>) : null}
                       {mostrar("fantasia") ? (<Campo label="Nome fantasia" erro={erros.fantasia}><input className={entrada()} maxLength={255} placeholder="Como sua empresa é conhecida" aria-label="Nome fantasia" value={form.fantasia} onChange={(event) => definir("fantasia", texto(event.target.value, 255))} /></Campo>) : null}
                       {mostrar("telefone") ? (<Campo label="Telefone comercial" obrigatorio erro={erros.telefone}><input className={entrada(erros.telefone)} inputMode="tel" autoComplete="tel" maxLength={15} placeholder="(11) 99999-9999" aria-label="Telefone comercial" value={form.telefone} onChange={(event) => definir("telefone", mascaraTelefone(event.target.value))} /></Campo>) : null}
-                      {mostrar("cep") ? (<Campo label="CEP" obrigatorio erro={erros.cep}><input className={entrada(erros.cep)} inputMode="numeric" autoComplete="postal-code" maxLength={9} placeholder="00000-000" aria-label="CEP" value={form.cep} onChange={(event) => trocarCep(event.target.value)} />{buscandoCep ? <span className="mt-1 block text-xs text-[#8c7d95]" aria-live="polite">Buscando o endereço…</span> : avisoCep ? <span className="mt-1 block text-xs text-[#8a5a00]" aria-live="polite">{avisoCep}</span> : null}</Campo>) : null}
+                      {mostrar("cep") ? (<Campo label="CEP" obrigatorio erro={erros.cep}><input className={entrada(erros.cep)} inputMode="numeric" autoComplete="postal-code" maxLength={9} placeholder="00000-000" aria-label="CEP" value={form.cep} onChange={(event) => trocarCep(event.target.value)} />{buscandoCep ? <span className="mt-1 block text-xs text-subtle" aria-live="polite">Buscando o endereço…</span> : avisoCep ? <span className="mt-1 block text-xs text-warning" aria-live="polite">{avisoCep}</span> : null}</Campo>) : null}
                       {mostrar("logradouro") ? (<Campo label="Logradouro" obrigatorio erro={erros.logradouro} className="sm:col-span-2"><input className={entrada(erros.logradouro)} maxLength={255} autoComplete="address-line1" placeholder="Rua, avenida ou travessa" aria-label="Logradouro" value={form.logradouro} onChange={(event) => definir("logradouro", texto(event.target.value, 255))} /></Campo>) : null}
                       {mostrar("numero") ? (<Campo label="Número" obrigatorio erro={erros.numero}><input className={entrada(erros.numero)} maxLength={10} placeholder="123 ou S/N" aria-label="Número" value={form.numero} onChange={(event) => definir("numero", texto(event.target.value, 10).toUpperCase())} /></Campo>) : null}
                       {mostrar("complemento") ? (<Campo label="Complemento"><input className={entrada()} maxLength={100} placeholder="Sala, conjunto ou andar" aria-label="Complemento" value={form.complemento} onChange={(event) => definir("complemento", texto(event.target.value, 100))} /></Campo>) : null}
@@ -572,7 +574,7 @@ export function CadastroPage() {
                 ) : null}
                 {modoEmpresa !== "pendente" ? (
                 <>
-                <p className="mb-3 mt-6 text-sm font-bold text-[#6a4b84]">Responsável pelo cadastro</p>
+                <p className="mb-3 mt-6 text-sm font-bold text-link">Responsável pelo cadastro</p>
                 <div className="cadastro-stage-in grid gap-4 sm:grid-cols-2">
                   <Campo label="Nome completo" obrigatorio erro={erros.nome}><input className={entrada(erros.nome)} maxLength={150} autoComplete="name" placeholder="Seu nome e sobrenome" aria-label="Nome completo" value={form.nome} onChange={(event) => definir("nome", texto(event.target.value, 150))} /></Campo>
                   <Campo label="Cargo na empresa" obrigatorio erro={erros.cargo}><input className={entrada(erros.cargo)} maxLength={80} placeholder="Ex.: Gerente de RH" aria-label="Cargo na empresa" value={form.cargo} onChange={(event) => definir("cargo", texto(event.target.value, 80))} /></Campo>
@@ -588,8 +590,8 @@ export function CadastroPage() {
               <section>
                 <Cabeca titulo="Conte como é sua primeira vaga" texto="Essas informações ajudam a DNA Work a encontrar candidatos aderentes ao perfil." />
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                  <button type="button" className={segmento(form.modalidade === "clt")} onClick={() => definir("modalidade", "clt")}><b>Contratação CLT</b><small className="block font-normal text-[#6f6578]">Profissionais para sua equipe</small></button>
-                  <button type="button" className={segmento(form.modalidade === "estagio")} onClick={() => definir("modalidade", "estagio")}><b>Estágio</b><small className="block font-normal text-[#6f6578]">Estudantes em formação</small></button>
+                  <button type="button" className={segmento(form.modalidade === "clt")} onClick={() => definir("modalidade", "clt")}><b>Contratação CLT</b><small className="block font-normal text-muted">Profissionais para sua equipe</small></button>
+                  <button type="button" className={segmento(form.modalidade === "estagio")} onClick={() => definir("modalidade", "estagio")}><b>Estágio</b><small className="block font-normal text-muted">Estudantes em formação</small></button>
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <Campo label="Nome do cargo" obrigatorio erro={erros.vaga}><input className={entrada(erros.vaga)} maxLength={180} placeholder="Ex.: Operador de telemarketing" aria-label="Nome do cargo" value={form.vaga} onChange={(event) => definir("vaga", texto(event.target.value, 180))} /></Campo>
@@ -603,7 +605,7 @@ export function CadastroPage() {
                   <Campo label="UF da vaga" obrigatorio erro={erros.ufvaga}><input className={entrada(erros.ufvaga)} maxLength={2} placeholder="SP" aria-label="UF da vaga" value={form.ufvaga} onChange={(event) => definir("ufvaga", event.target.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase())} /></Campo>
                   <Campo label="Principais atividades" obrigatorio erro={erros.atividades} className="sm:col-span-2">
                     <textarea className={`${entrada(erros.atividades)} h-28 py-2`} maxLength={2000} placeholder="Descreva resumidamente o dia a dia desta função" aria-label="Principais atividades" value={form.atividades} onChange={(event) => definir("atividades", texto(event.target.value, 2000))} />
-                    <span className="text-xs font-normal text-[#8c7d95]">{form.atividades.trim().length}/2000</span>
+                    <span className="text-xs font-normal text-subtle">{form.atividades.trim().length}/2000</span>
                   </Campo>
                 </div>
               </section>
@@ -616,51 +618,51 @@ export function CadastroPage() {
                   <Resumo titulo="Sua empresa" linhas={[["Empresa", form.fantasia || form.razao], ["CNPJ", form.cnpj], ["Responsável", form.nome], ["E-mail de acesso", form.email]]} />
                   <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Posições", form.quantidade], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
                 </div>
-                <div className="mt-4 rounded-2xl bg-[#f7f2fa] p-4 text-sm">
+                <div className="mt-4 rounded-[20px] bg-orange-50 p-4 text-sm">
                   <h3 className="font-bold">{condicoes?.titulo ?? "Condições comerciais"}</h3>
-                  <ul className="mt-2 grid gap-1 text-[#4c3d58]">
+                  <ul className="mt-2 grid gap-1 text-ink">
                     {(condicoes?.itens ?? []).map((item) => <li key={item}>{item}</li>)}
                   </ul>
-                  <p className="mt-2 text-[#6f6578]">{termos?.aviso}</p>
+                  <p className="mt-2 text-muted">{termos?.aviso}</p>
                 </div>
-                <button type="button" className="mt-3 text-sm font-bold text-[#6a4b84] underline" onClick={() => setModal(true)}>Ler o termo completo</button>
+                <button type="button" className="mt-3 text-sm font-bold text-link underline" onClick={() => setModal(true)}>Ler o termo completo</button>
                 <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.termos} onChange={(event) => definir("termos", event.target.checked)} /> <span>Li e aceito os termos e as condições comerciais desta modalidade.</span></label>
-                {erros.termos ? <p className="mt-1 text-sm text-rose-600">{erros.termos}</p> : null}
+                {erros.termos ? <p className="mt-1 text-sm text-danger">{erros.termos}</p> : null}
                 <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.poderes} onChange={(event) => definir("poderes", event.target.checked)} /> <span>Confirmo que posso representar a empresa neste cadastro.</span></label>
-                {erros.poderes ? <p className="mt-1 text-sm text-rose-600">{erros.poderes}</p> : null}
+                {erros.poderes ? <p className="mt-1 text-sm text-danger">{erros.poderes}</p> : null}
               </section>
             ) : null}
 
             {etapa === 4 && conclusao ? (
               <section className="py-6 text-center">
-                <div className="cadastro-pop mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#f3e8f5] text-3xl text-[#6a4b84]">✓</div>
-                <h2 className="mt-4 text-2xl font-extrabold">Cadastro concluído</h2>
-                <p className="mx-auto mt-2 max-w-md text-sm text-[#6f6578]">A empresa e a vaga já estão no portal. Guarde esta senha: ela aparece só agora. No primeiro acesso, o portal pede uma senha nova.</p>
-                <dl className="mx-auto mt-5 grid max-w-md gap-2 rounded-2xl bg-[#f7f2fa] p-4 text-left text-sm">
-                  <div><dt className="text-[#8c7d95]">Login</dt><dd className="font-bold">{conclusao.email}</dd></div>
-                  <div><dt className="text-[#8c7d95]">Senha temporária</dt><dd className="font-bold tracking-wide">{conclusao.senha}</dd></div>
-                  <div><dt className="text-[#8c7d95]">Comprovante do aceite</dt><dd className="font-bold">{conclusao.comprovante}</dd></div>
-                  <div><dt className="text-[#8c7d95]">Termo</dt><dd>Versão {conclusao.versao} · {new Date(conclusao.aceitoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} (horário de São Paulo)</dd></div>
+                <div className="cadastro-pop mx-auto grid h-16 w-16 place-items-center rounded-full bg-orange-50 text-3xl text-link">✓</div>
+                <h2 className="mt-4 text-2xl font-bold">Cadastro concluído</h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">A empresa e a vaga já estão no portal. Guarde esta senha: ela aparece só agora. No primeiro acesso, o portal pede uma senha nova.</p>
+                <dl className="mx-auto mt-5 grid max-w-md gap-2 rounded-[20px] bg-orange-50 p-4 text-left text-sm">
+                  <div><dt className="text-subtle">Login</dt><dd className="font-bold">{conclusao.email}</dd></div>
+                  <div><dt className="text-subtle">Senha temporária</dt><dd className="font-bold tracking-wide">{conclusao.senha}</dd></div>
+                  <div><dt className="text-subtle">Comprovante do aceite</dt><dd className="font-bold">{conclusao.comprovante}</dd></div>
+                  <div><dt className="text-subtle">Termo</dt><dd>Versão {conclusao.versao} · {new Date(conclusao.aceitoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} (horário de São Paulo)</dd></div>
                 </dl>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button type="button" className="h-11 rounded-xl border border-[#e9e2ee] px-4 text-sm font-bold text-[#6a4b84]" onClick={() => void copiarSenha()}>{copiado ? "Senha copiada" : "Copiar senha"}</button>
-                  <Link to="/login" className="inline-flex h-11 items-center rounded-xl bg-[#6a4b84] px-4 text-sm font-bold text-white">Entrar no portal</Link>
+                  <button type="button" className="h-11 rounded-[16px] border border-line px-4 text-sm font-bold text-link" onClick={() => void copiarSenha()}>{copiado ? "Senha copiada" : "Copiar senha"}</button>
+                  <Link to="/login" className={botao("primary", "botao")}>Entrar no portal</Link>
                 </div>
               </section>
             ) : null}
 
-            {aviso ? <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">{aviso}</p> : null}
+            {aviso ? <p className="mt-4 rounded-[16px] bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{aviso}</p> : null}
             {etapa < 4 ? (
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-                {etapa > 1 ? <button type="button" className="h-11 rounded-xl px-3 text-sm font-bold text-[#6a4b84]" onClick={() => ir(etapa - 1)}>Voltar</button> : <span className="text-sm text-[#8c7d95]">Dados tratados com segurança</span>}
-                <button className="h-11 rounded-xl bg-[#6a4b84] px-5 text-sm font-bold text-white disabled:opacity-60" disabled={enviando || (etapa === 1 && consultando)}>{etapa === 3 ? (enviando ? "Concluindo…" : "Concluir cadastro") : etapa === 1 && modoEmpresa === "pendente" ? (consultando ? "Consultando…" : "Buscar empresa") : "Continuar"}</button>
+                {etapa > 1 ? <button type="button" className="h-11 rounded-[16px] px-3 text-sm font-bold text-link" onClick={() => ir(etapa - 1)}>Voltar</button> : <span className="text-sm text-subtle">Dados tratados com segurança</span>}
+                <button className={botao("primary", "botao")} disabled={enviando || (etapa === 1 && consultando)}>{etapa === 3 ? (enviando ? "Concluindo…" : "Concluir cadastro") : etapa === 1 && modoEmpresa === "pendente" ? (consultando ? "Consultando…" : "Buscar empresa") : "Continuar"}</button>
               </div>
             ) : null}
           </form>
         </div>
         <aside className="grid content-start gap-4">
-          <div className="rounded-3xl border border-[#eee9f2] bg-white p-5">
-            <h2 className="font-extrabold">O diferencial DNA Work</h2>
+          <div className="rounded-[24px] border border-line bg-surface p-6 shadow-card">
+            <h2 className="font-bold">O diferencial DNA Work</h2>
             <ol className="mt-4 grid gap-4 text-sm">
               <li><b>Entendemos seu perfil.</b> Analisamos os critérios e requisitos da vaga.</li>
               <li><b>Avaliamos o trajeto.</b> Consideramos distância, tempo e conduções.</li>
@@ -668,24 +670,24 @@ export function CadastroPage() {
               <li><b>Você recebe os melhores.</b> Candidatos pré-selecionados para avaliar.</li>
             </ol>
           </div>
-          <div className="rounded-3xl bg-[#6a4b84] p-5 text-white">
-            <h2 className="text-xl font-extrabold">Uma parceria, do seu jeito.</h2>
-            <p className="mt-2 text-sm text-white/85">Sem exclusividade ou obrigação de abrir um número mínimo de vagas. Você acompanha tudo em um só lugar.</p>
+          <div className="on-brand hero-banner-bg rounded-[24px] p-6 text-on-brand shadow-card">
+            <h2 className="font-display text-[20px] font-bold leading-[26px] text-on-brand">Uma parceria, do seu jeito.</h2>
+            <p className="mt-2 text-[14px] leading-5 text-on-brand-muted">Sem exclusividade ou obrigação de abrir um número mínimo de vagas. Você acompanha tudo em um só lugar.</p>
             <p className="mt-4 text-sm font-bold">Portal exclusivo para empresas</p>
           </div>
         </aside>
       </main>
       {modal ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-[#24182d]/50 p-4" onClick={(event) => { if (event.target === event.currentTarget) setModal(false); }}>
-          <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-3xl bg-white p-5" role="dialog" aria-modal="true" aria-labelledby="titulo-termo">
-            <h2 id="titulo-termo" className="text-lg font-extrabold">{termos?.titulo ?? "Termos"}</h2>
-            <p className="mt-2 rounded-xl bg-[#fff7e8] p-3 text-sm">{termos?.aviso}</p>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--overlay)] p-4" onClick={(event) => { if (event.target === event.currentTarget) setModal(false); }}>
+          <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-[24px] border border-line bg-surface p-6 shadow-pop" role="dialog" aria-modal="true" aria-labelledby="titulo-termo">
+            <h2 id="titulo-termo" className="text-lg font-bold">{termos?.titulo ?? "Termos"}</h2>
+            <p className="mt-2 rounded-[16px] bg-warning-bg p-3 text-sm">{termos?.aviso}</p>
             <div className="mt-4 grid gap-3 text-sm">
               {(termos?.clausulas ?? []).map((clausula) => (
-                <section key={clausula.titulo}><h3 className="font-bold">{clausula.titulo}</h3><p className="text-[#4c3d58]">{clausula.texto}</p></section>
+                <section key={clausula.titulo}><h3 className="font-bold">{clausula.titulo}</h3><p className="text-ink">{clausula.texto}</p></section>
               ))}
             </div>
-            <button type="button" className="mt-5 h-11 rounded-xl bg-[#6a4b84] px-4 text-sm font-bold text-white" onClick={() => setModal(false)}>Fechar</button>
+            <button type="button" className={botao("primary", "botao mt-5")} onClick={() => setModal(false)}>Fechar</button>
           </div>
         </div>
       ) : null}
@@ -696,29 +698,29 @@ export function CadastroPage() {
 function Cabeca({ titulo, texto }: { titulo: string; texto: string }) {
   return (
     <div>
-      <h2 className="text-xl font-extrabold">{titulo}</h2>
-      <p className="mt-1 text-sm text-[#6f6578]">{texto}</p>
+      <h2 className="font-display text-[22px] font-bold leading-7 text-ink">{titulo}</h2>
+      <p className="mt-1 text-sm text-muted">{texto}</p>
     </div>
   );
 }
 
 function Campo({ label, obrigatorio, erro, className = "", children }: { label: string; obrigatorio?: boolean; erro?: string; className?: string; children: ReactNode }) {
   return (
-    <label className={`grid gap-1.5 text-sm font-semibold ${className}`}>
-      <span>{label}{obrigatorio ? <span className="text-rose-600"> *</span> : null}</span>
+    <label className={`grid content-start gap-1.5 ${className}`}>
+      <span className="text-[14px] font-medium text-ink">{label}{obrigatorio ? <span className="text-danger" aria-hidden="true"> *</span> : null}</span>
       {children}
-      {erro ? <span className="text-sm font-medium text-rose-600">{erro}</span> : null}
+      {erro ? <span role="alert" className="text-[13px] font-medium leading-[18px] text-danger">{erro}</span> : null}
     </label>
   );
 }
 
 function Resumo({ titulo, linhas }: { titulo: string; linhas: string[][] }) {
   return (
-    <div className="rounded-2xl border border-[#eee9f2] p-4 text-sm">
+    <div className="rounded-[20px] border border-line p-4 text-sm">
       <b>{titulo}</b>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {linhas.map(([rotulo, valor]) => (
-          <div key={rotulo} className="contents"><dt className="text-[#8c7d95]">{rotulo}</dt><dd className="font-semibold">{valor || "—"}</dd></div>
+          <div key={rotulo} className="contents"><dt className="text-subtle">{rotulo}</dt><dd className="font-semibold">{valor || "—"}</dd></div>
         ))}
       </dl>
     </div>
@@ -726,9 +728,9 @@ function Resumo({ titulo, linhas }: { titulo: string; linhas: string[][] }) {
 }
 
 function entrada(erro?: string) {
-  return `h-11 w-full rounded-xl border px-3 text-sm font-normal outline-none focus:ring-4 ${erro ? "border-rose-400 focus:ring-rose-100" : "border-[#eadff0] focus:border-[#6a4b84] focus:ring-[#6a4b84]/15"}`;
+  return `h-11 w-full rounded-[12px] border-[1.5px] bg-surface px-3.5 text-[15px] font-normal text-ink outline-none transition-colors placeholder:text-subtle focus:ring-4 ${erro ? "border-danger focus:ring-danger/15" : "border-control hover:border-ink focus:border-ink focus:ring-[var(--focus-ring)]/10"}`;
 }
 
 function segmento(ativo: boolean) {
-  return `rounded-2xl border px-4 py-3 text-left text-sm ${ativo ? "border-[#6a4b84] bg-[#f7f2fa]" : "border-[#eee9f2] bg-white"}`;
+  return `rounded-[16px] border-[1.5px] px-4 py-3 text-left text-sm transition-colors ${ativo ? "border-primary bg-orange-50 ring-2 ring-primary/25" : "border-line bg-surface hover:border-control"}`;
 }

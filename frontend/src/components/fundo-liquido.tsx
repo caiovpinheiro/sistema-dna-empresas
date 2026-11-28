@@ -1,90 +1,44 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { DnaWorkLogo } from "./dna-work-logo";
 
-const VERT = `
-attribute vec2 aPos;
-void main() {
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`;
-
-const FRAG = `
-precision mediump float;
-uniform vec2 uRes;
-uniform float uTime;
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 p = uv * 2.0 - 1.0;
-  p.x *= uRes.x / max(uRes.y, 1.0);
-  float t = uTime * 0.45;
-  float flow = sin(p.x * 2.2 + t) * cos(p.y * 1.7 - t * 0.8);
-  float ripple = sin(p.x * 3.4 - p.y * 2.6 + t * 1.3);
-  vec3 deep = vec3(0.10, 0.02, 0.18);
-  vec3 mid = vec3(0.42, 0.20, 0.58);
-  vec3 foam = vec3(0.93, 0.72, 1.0);
-  float level = clamp(0.45 + flow * 0.35 + ripple * 0.2, 0.0, 1.0);
-  vec3 col = mix(deep, mid, level);
-  col = mix(col, foam, smoothstep(0.2, 0.85, ripple * 0.5 + 0.5) * 0.35);
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-function shader(gl: WebGLRenderingContext, type: number, source: string) {
-  const item = gl.createShader(type);
-  if (!item) return null;
-  gl.shaderSource(item, source);
-  gl.compileShader(item);
-  return item;
-}
-
+/**
+ * Fundo das telas de acesso (login da empresa, login do ponto, troca de senha): azul institucional com os brilhos
+ * laranja e azul do design system, só em CSS. O nome continua o mesmo para as telas que já usam.
+ */
 export function FundoLiquido({ children }: { children: ReactNode }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const gl = canvas?.getContext("webgl", { antialias: false, alpha: false });
-    if (!canvas || !gl) return;
-    const program = gl.createProgram();
-    const vs = shader(gl, gl.VERTEX_SHADER, VERT);
-    const fs = shader(gl, gl.FRAGMENT_SHADER, FRAG);
-    if (!program || !vs || !fs) return;
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    gl.useProgram(program);
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-    const pos = gl.getAttribLocation(program, "aPos");
-    gl.enableVertexAttribArray(pos);
-    gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
-    const uRes = gl.getUniformLocation(program, "uRes");
-    const uTime = gl.getUniformLocation(program, "uTime");
-    const start = performance.now();
-    let frame = 0;
-    const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(canvas.clientWidth * ratio);
-      canvas.height = Math.floor(canvas.clientHeight * ratio);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    };
-    const draw = (now: number) => {
-      resize();
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform1f(uTime, (now - start) / 1000);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
   return (
-    <div className="login-liquido relative min-h-dvh overflow-hidden">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+    <div className="login-liquido on-brand">
       <span className="login-orb login-orb-a" aria-hidden="true" />
       <span className="login-orb login-orb-b" aria-hidden="true" />
       <span className="login-orb login-orb-c" aria-hidden="true" />
-      <div className="login-fundo-conteudo relative z-10">{children}</div>
+      <div className="login-fundo-conteudo">{children}</div>
+    </div>
+  );
+}
+
+/** Cartão branco das telas de acesso, com o logotipo em cima. */
+export function CartaoAcesso({ titulo, subtitulo, children, className = "" }: { titulo?: string; subtitulo?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div className={`w-full max-w-[440px] rounded-[24px] border border-line bg-surface p-6 text-ink shadow-pop sm:p-8 ${className}`}>
+      <DnaWorkLogo altura={28} />
+      {titulo ? <h1 className="mt-6 font-display text-[28px] font-bold leading-[34px] text-ink">{titulo}</h1> : null}
+      {subtitulo ? <p className="mt-1.5 text-[15px] leading-[22px] text-muted">{subtitulo}</p> : null}
+      {children}
+    </div>
+  );
+}
+
+/** Confirmação animada de acesso (substitui o vídeo antigo, que era roxo). */
+export function ConfirmacaoAcesso({ titulo, texto }: { titulo: string; texto?: string }) {
+  return (
+    <div className="grid w-full max-w-xs justify-items-center rounded-[24px] border border-line bg-surface px-6 py-8 text-center shadow-pop" role="status" aria-live="polite">
+      <svg viewBox="0 0 120 120" className="acesso-ok-circulo h-32 w-32" aria-hidden="true">
+        <circle cx="60" cy="60" r="48" fill="var(--surface-brand)" />
+        <circle className="acesso-ok-anel" cx="60" cy="60" r="48" fill="none" stroke="var(--primary)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 60 60)" />
+        <path className="acesso-ok-check" d="M40 61 l13 13 l27 -28" fill="none" stroke="var(--on-brand)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <p className="mt-4 font-display text-[20px] font-bold leading-[26px] text-ink">{titulo}</p>
+      {texto ? <p className="text-[14px] text-muted">{texto}</p> : null}
     </div>
   );
 }

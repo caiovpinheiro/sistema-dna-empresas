@@ -17,7 +17,7 @@ import { FeriadosPage } from "./pages/feriados";
 import { PermissoesColaborador, PermissoesPontoLista } from "./pages/permissoes-ponto";
 import { GestaoPonto } from "./pages/gestao-ponto";
 import { Alerta, Avatar, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
-import { FundoLiquido } from "./components/fundo-liquido";
+import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido } from "./components/fundo-liquido";
 import { DnaWorkLogo } from "./components/dna-work-logo";
 import { ApiError, api, usarGestaoDoPonto } from "./lib/api";
 
@@ -408,50 +408,44 @@ function LoginPage() {
   });
   useEffect(() => {
     if (!entrou) return;
-    const timer = window.setTimeout(() => navigate("/dashboard"), 8000);
+    // Mesmo tempo do vídeo antigo de confirmação (~2 s); depois segue para o painel.
+    const timer = window.setTimeout(() => navigate("/dashboard"), 2100);
     return () => window.clearTimeout(timer);
   }, [entrou, navigate]);
   if (entrou) {
     return (
       <FundoLiquido>
-        <div className="grid w-full max-w-xs justify-items-center rounded-[2rem] bg-surface px-6 py-8 text-center shadow-2xl" role="status">
-          <video
-            className="h-40 w-40 rounded-[20px] object-contain sm:h-44 sm:w-44"
-            src="/login-sucesso.webm"
-            autoPlay
-            muted
-            playsInline
-            aria-label={`Login realizado, ${entrou}`}
-            onEnded={() => navigate("/dashboard")}
-          />
-          <p className="mt-4 text-lg font-bold text-[#1c1524]">Login realizado</p>
-          <p className="text-sm text-[#6f6578]">{entrou}</p>
-        </div>
-        </FundoLiquido>
+        <ConfirmacaoAcesso titulo="Login realizado" texto={entrou} />
+      </FundoLiquido>
     );
   }
   return (
     <FundoLiquido>
-      <form className="relative w-full max-w-md rounded-[2rem] bg-surface px-5 pb-8 pt-16 shadow-[0_24px_50px_rgb(49_10_80_/_18%)] sm:px-8" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
-        <span className="absolute left-1/2 top-0 z-10 flex h-24 w-32 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[20px] bg-surface px-3 shadow-[0_14px_28px_rgb(49_10_80_/_18%)]">
-          <img src="/logo-mono.png" alt="DNA Work" className="h-12 w-full object-contain" />
-        </span>
-        <label className="relative block">
-          <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
-          <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="text" autoComplete="username" required placeholder="E-mail" aria-label="E-mail" value={email} onChange={(event) => setEmail(event.target.value)} />
-        </label>
-        <label className="relative mt-4 block">
-          <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
-          <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="password" autoComplete="current-password" required placeholder="Senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
-        </label>
-        {erro ? <p className="mt-3 text-sm text-danger" role="alert">{erro}</p> : null}
-        <button className="mt-6 h-12 w-full rounded-full bg-[#7c3aed] text-sm font-bold tracking-wide text-white transition duration-200 hover:bg-[#6d28d9] active:scale-[0.98] disabled:opacity-60" disabled={login.isPending}>
-          {login.isPending ? "ENTRANDO…" : "ENTRAR"}
-        </button>
-        <Link to="/cadastro" className="mt-4 block text-center text-sm font-semibold text-[#5b21b6]">Cadastrar minha empresa</Link>
-        <Link to="/ponto/login" className="mt-2 block text-center text-sm font-semibold text-[#5b21b6]">Sou colaborador e quero bater ponto</Link>
-      </form>
-      </FundoLiquido>
+      <CartaoAcesso titulo="Portal da empresa" subtitulo="Acompanhe vagas, colaboradores, ponto e faturas com a DNA Work.">
+        <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
+          <Field label="E-mail">
+            <span className="relative block">
+              <User size={18} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+              <Input className="pl-10" type="text" autoComplete="username" required placeholder="seuemail@empresa.com.br" aria-label="E-mail" value={email} onChange={(event) => setEmail(event.target.value)} />
+            </span>
+          </Field>
+          <Field label="Senha">
+            <span className="relative block">
+              <Lock size={18} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+              <Input className="pl-10" type="password" autoComplete="current-password" required placeholder="Sua senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </span>
+          </Field>
+          {erro ? <Alerta>{erro}</Alerta> : null}
+          <Button type="submit" tamanho="lg" className="mt-1 w-full" disabled={login.isPending}>
+            {login.isPending ? <><span className="dna-spinner h-4 w-4 rounded-full border-2 border-current border-t-transparent" aria-hidden="true" /> Entrando…</> : "Entrar"}
+          </Button>
+        </form>
+        <div className="mt-6 grid gap-2 border-t border-line pt-5 text-center text-[14px]">
+          <Link to="/cadastro" className="font-medium text-link hover:underline">Cadastrar minha empresa</Link>
+          <Link to="/ponto/login" className="font-medium text-link hover:underline">Sou colaborador e quero bater ponto</Link>
+        </div>
+      </CartaoAcesso>
+    </FundoLiquido>
   );
 }
 
@@ -469,10 +463,7 @@ function SenhaPage() {
   });
   return (
     <TelaCentral>
-      <Card className="w-full max-w-md p-6 sm:p-8">
-        <span className="grid h-11 w-11 place-items-center rounded-[16px] bg-orange-50 text-link"><Lock size={20} /></span>
-        <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink">Crie uma senha nova</h1>
-        <p className="mt-1 text-sm text-muted">É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.</p>
+      <CartaoAcesso titulo="Crie uma senha nova" subtitulo="É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.">
         <form className="mt-6 grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (password !== confirma) { setErro("As senhas não conferem."); return; }
@@ -482,9 +473,9 @@ function SenhaPage() {
           <Field label="Nova senha"><Input type="password" autoComplete="new-password" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
           <Field label="Repita a senha"><Input type="password" autoComplete="new-password" minLength={6} required value={confirma} onChange={(event) => setConfirma(event.target.value)} /></Field>
           {erro ? <Alerta>{erro}</Alerta> : null}
-          <Button type="submit" className="h-11" disabled={salvar.isPending}>{salvar.isPending ? "Salvando…" : "Salvar senha"}</Button>
+          <Button type="submit" tamanho="lg" className="w-full" disabled={salvar.isPending}>{salvar.isPending ? "Salvando…" : "Salvar senha"}</Button>
         </form>
-      </Card>
+      </CartaoAcesso>
     </TelaCentral>
   );
 }
@@ -517,18 +508,7 @@ function Painel({ titulo, texto }: { titulo: string; texto: string }) {
 }
 
 function TelaCentral({ children }: { children: ReactNode }) {
-  return <FundoRoxo>{children}</FundoRoxo>;
-}
-
-function FundoRoxo({ children, className = "", papel }: { children: ReactNode; className?: string; papel?: "status" }) {
-  return (
-    <div className={`login-fundo ${className}`} role={papel}>
-      <span className="login-orb login-orb-a" aria-hidden="true" />
-      <span className="login-orb login-orb-b" aria-hidden="true" />
-      <span className="login-orb login-orb-c" aria-hidden="true" />
-      <div className="login-fundo-conteudo">{children}</div>
-    </div>
-  );
+  return <FundoLiquido><div className="text-[15px] font-medium text-on-brand">{children}</div></FundoLiquido>;
 }
 
 function EmpresaDados() {

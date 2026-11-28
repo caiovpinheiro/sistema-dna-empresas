@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Alerta, Badge, Button, Card, Field, Input, Textarea } from "../components/ui";
 import { DnaWorkLogo } from "../components/dna-work-logo";
+import { CartaoAcesso, FundoLiquido } from "../components/fundo-liquido";
 import { ApiError, api } from "../lib/api";
 
 type Registro = { id: number; data: string; entrada: string | null; saida: string | null; nsrEntrada: number | null; nsrSaida: number | null };
@@ -25,27 +26,21 @@ export function PontoLoginPage() {
     onError: (error) => setErro(error instanceof ApiError ? error.message : "Falha no login."),
   });
   return (
-    <div className="login-fundo">
-      <span className="login-orb login-orb-a" aria-hidden="true" />
-      <span className="login-orb login-orb-b" aria-hidden="true" />
-      <span className="login-orb login-orb-c" aria-hidden="true" />
-      <div className="login-fundo-conteudo">
-        <form className="relative w-full max-w-md rounded-[2rem] bg-white px-5 pb-8 pt-16 shadow-[0_24px_50px_rgb(49_10_80_/_18%)] sm:px-8" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
-          <span className="absolute left-1/2 top-0 z-10 flex h-24 w-32 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl bg-white px-3 shadow-[0_14px_28px_rgb(49_10_80_/_18%)]">
-            <img src="/logo-mono.png" alt="DNA Work" className="h-12 w-full object-contain" />
-          </span>
-          <h1 className="text-center text-xl font-extrabold">Bater ponto</h1>
-          <p className="mt-1 text-center text-sm text-slate-500">Use seu CPF e a senha. No primeiro acesso, use a senha que a empresa passou.</p>
-          <input className="mt-6 h-12 w-full rounded-full bg-[#eceff3] px-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" inputMode="numeric" autoComplete="username" required placeholder="000.000.000-00" aria-label="CPF" maxLength={14} value={cpf} onChange={(event) => setCpf(mascaraCpf(event.target.value))} />
-          <input className="mt-4 h-12 w-full rounded-full bg-[#eceff3] px-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="password" autoComplete="current-password" required placeholder="Senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
-          {erro ? <p className="mt-3 text-sm text-rose-600" role="alert">{erro}</p> : null}
-          <button className="mt-6 h-12 w-full rounded-full bg-[#7c3aed] text-sm font-bold tracking-wide text-white transition duration-200 hover:bg-[#6d28d9] active:scale-[0.98] disabled:opacity-60" disabled={login.isPending}>
-            {login.isPending ? "ENTRANDO…" : "ENTRAR"}
-          </button>
-          <Link to="/login" className="mt-4 block text-center text-sm font-semibold text-[#5b21b6]">Acesso da empresa</Link>
+    <FundoLiquido>
+      <CartaoAcesso titulo="Bater ponto" subtitulo="Use seu CPF e a senha. No primeiro acesso, use a senha que a empresa passou.">
+        <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
+          <Field label="CPF"><Input inputMode="numeric" autoComplete="username" required placeholder="000.000.000-00" aria-label="CPF" maxLength={14} value={cpf} onChange={(event) => setCpf(mascaraCpf(event.target.value))} /></Field>
+          <Field label="Senha"><Input type="password" autoComplete="current-password" required placeholder="Sua senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
+          {erro ? <Alerta>{erro}</Alerta> : null}
+          <Button type="submit" tamanho="lg" className="mt-1 w-full" disabled={login.isPending}>
+            {login.isPending ? <><span className="dna-spinner h-4 w-4 rounded-full border-2 border-current border-t-transparent" aria-hidden="true" /> Entrando…</> : "Entrar"}
+          </Button>
         </form>
-      </div>
-    </div>
+        <div className="mt-6 border-t border-line pt-5 text-center text-[14px]">
+          <Link to="/login" className="font-medium text-link hover:underline">Acesso da empresa</Link>
+        </div>
+      </CartaoAcesso>
+    </FundoLiquido>
   );
 }
 
