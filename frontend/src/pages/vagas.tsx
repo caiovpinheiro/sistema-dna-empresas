@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { dataBr, dinheiro, haQuantoTempo } from "../lib/formato";
-import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
+import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Segmentos, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
 import { CampoBusca, type VagaLinha } from "./consultas";
 import { combina } from "../lib/busca";
 
@@ -43,9 +43,9 @@ export function CancelarVaga({ id, situacao }: { id: string; situacao: string | 
           </Button>
         </div>
       ) : (
-        <Button variant="secondary" className="text-red-700" onClick={() => { cancelar.reset(); setConfirmando(true); }}>Cancelar vaga</Button>
+        <Button variant="danger" onClick={() => { cancelar.reset(); setConfirmando(true); }}>Cancelar vaga</Button>
       )}
-      {erro ? <p className="text-xs font-semibold text-red-700" role="alert">{erro}</p> : null}
+      {erro ? <p className="text-xs font-semibold text-danger" role="alert">{erro}</p> : null}
     </div>
   );
 }
@@ -100,40 +100,40 @@ export function VagasPage({ tipos }: { tipos: TipoVaga[] }) {
                   <tr key={vaga.id}>
                     <td className="max-w-72">
                       <Link className="block truncate" to={`/vagas/${vaga.id}`}>{vaga.cargo || "Vaga"}</Link>
-                      <p className="text-xs text-slate-500">{[codigoCurto(vaga.codigo) ? `Código ${vaga.codigo}` : null, vaga.aceita_medio ? "Aceita ensino médio" : null].filter(Boolean).join(" · ")}</p>
+                      <p className="text-xs text-muted">{[codigoCurto(vaga.codigo) ? `Código ${vaga.codigo}` : null, vaga.aceita_medio ? "Aceita ensino médio" : null].filter(Boolean).join(" · ")}</p>
                     </td>
-                    <td>{vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : <span className="text-slate-400">—</span>}</td>
+                    <td>{vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : <span className="text-subtle">—</span>}</td>
                     <td className="text-center tabular-nums">{vaga.vagas ?? "—"}</td>
                     <td className="whitespace-nowrap text-right tabular-nums">{dinheiro(vaga.salario)}</td>
-                    <td>{vaga.cidade || <span className="text-slate-400">—</span>}</td>
+                    <td>{vaga.cidade || <span className="text-subtle">—</span>}</td>
                     <td className="whitespace-nowrap">
                       <p className="tabular-nums">{dataBr(vaga.dataabertura)}</p>
-                      {chave(vaga.situacao) === "aberta" && haQuantoTempo(vaga.dataabertura) ? <p className="text-xs text-slate-500">{haQuantoTempo(vaga.dataabertura)}</p> : null}
+                      {chave(vaga.situacao) === "aberta" && haQuantoTempo(vaga.dataabertura) ? <p className="text-xs text-muted">{haQuantoTempo(vaga.dataabertura)}</p> : null}
                     </td>
                     <td><Badge value={vaga.situacao}>{vaga.situacao}</Badge></td>
-                    <td className="w-px whitespace-nowrap text-right"><Link to={`/vagas/${vaga.id}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs">Abrir <ChevronRight size={14} /></Link></td>
+                    <td className="w-px whitespace-nowrap text-right"><Link to={`/vagas/${vaga.id}`} className="inline-flex items-center gap-1 rounded-[12px] px-2 py-1 text-xs">Abrir <ChevronRight size={14} /></Link></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <ul className="divide-y divide-slate-100 lg:hidden">
+          <ul className="divide-y divide-line lg:hidden">
             {linhas.map((vaga) => (
               <li key={vaga.id}>
-                <Link to={`/vagas/${vaga.id}`} className="grid gap-2 px-4 py-3.5 transition hover:bg-slate-50">
+                <Link to={`/vagas/${vaga.id}`} className="grid gap-2 px-4 py-3.5 transition hover:bg-hover">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-violet-800">{vaga.cargo || "Vaga"}</p>
-                      <p className="flex items-center gap-1 text-xs text-slate-500"><MapPin size={12} /> {vaga.cidade || "Cidade não informada"}</p>
+                      <p className="font-semibold text-link">{vaga.cargo || "Vaga"}</p>
+                      <p className="flex items-center gap-1 text-xs text-muted"><MapPin size={12} /> {vaga.cidade || "Cidade não informada"}</p>
                     </div>
                     <Badge value={vaga.situacao}>{vaga.situacao}</Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                     {vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : null}
-                    {vaga.aceita_medio ? <span className="text-xs font-semibold text-violet-700">Aceita ensino médio</span> : null}
+                    {vaga.aceita_medio ? <span className="text-xs font-semibold text-link">Aceita ensino médio</span> : null}
                     <span className="inline-flex items-center gap-1"><Users size={13} /> {vaga.vagas ?? "—"}</span>
                     <span className="tabular-nums">{dinheiro(vaga.salario)}</span>
-                    <span className="text-xs text-slate-500">Aberta em {dataBr(vaga.dataabertura)}</span>
+                    <span className="text-xs text-muted">Aberta em {dataBr(vaga.dataabertura)}</span>
                   </div>
                 </Link>
               </li>
@@ -237,9 +237,9 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
   if (criada) {
     return (
       <Card className="mx-auto grid w-full max-w-xl justify-items-center gap-3 px-6 py-10 text-center">
-        <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-700"><Check size={28} /></span>
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink">Vaga aberta</h1>
-        <p className="max-w-sm text-sm text-slate-500">
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-success-bg text-success"><Check size={28} /></span>
+        <h1 className="text-2xl font-bold tracking-tight text-ink">Vaga aberta</h1>
+        <p className="max-w-sm text-sm text-muted">
           <strong className="text-ink">{criada.cargo}</strong>{criada.codigo ? <> (código <strong className="text-ink">{criada.codigo}</strong>)</> : null} já está em Vagas, na situação Em aberto. A equipe da DNA Work recebe a vaga para começar a seleção.
         </p>
         <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -263,7 +263,7 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
       }
       salvar.mutate();
     }}>
-      <Link to="/vagas" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-slate-500 hover:text-ink"><ArrowLeft size={16} /> Vagas</Link>
+      <Link to="/vagas" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} /> Vagas</Link>
       <CabecalhoPagina titulo="Abrir vaga" descricao="Preencha os blocos abaixo. A vaga entra direto no sistema da DNA Work, que começa a seleção." />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
@@ -274,36 +274,36 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
                 const ativo = id === tipo;
                 return (
                   <button key={id} type="button" role="radio" aria-checked={ativo} onClick={() => trocarTipo(id)}
-                    className={cn("flex items-start gap-3 rounded-xl border p-3.5 text-left transition", ativo ? "border-violet-600 bg-violet-50 ring-2 ring-violet-600/20" : "border-slate-200 bg-white hover:border-violet-300")}>
-                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", ativo ? "bg-violet-700 text-white" : "bg-slate-100 text-slate-600")}><opcao.icone size={18} /></span>
+                    className={cn("flex items-start gap-3 rounded-[16px] border p-3.5 text-left transition", ativo ? "border-primary bg-orange-50 ring-2 ring-primary/25" : "border-line bg-surface hover:border-orange-300")}>
+                    <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-[12px]", ativo ? "bg-primary text-on-primary" : "bg-sunken text-muted")}><opcao.icone size={18} /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block font-bold text-ink">{opcao.nome}</span>
-                      <span className="block text-xs text-slate-500">{opcao.texto}</span>
+                      <span className="block text-xs text-muted">{opcao.texto}</span>
                     </span>
-                    {ativo ? <Check size={18} className="shrink-0 text-violet-700" /> : null}
+                    {ativo ? <Check size={18} className="shrink-0 text-link" /> : null}
                   </button>
                 );
               })}
             </div>
             {tipo === "1" ? (
-              <div className={cn("grid gap-2 rounded-xl p-3.5", campos.aceitaMedio ? "bg-rose-50 ring-1 ring-rose-200" : "bg-slate-50")}>
+              <div className={cn("grid gap-2 rounded-[16px] p-3.5", campos.aceitaMedio ? "bg-danger-bg ring-1 ring-danger/30" : "bg-app")}>
                 <p className="text-sm font-semibold text-ink">Aceita estudante do ensino médio?</p>
                 <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Aceita estudante do ensino médio">
                   {([["sim", "Sim, aceita", "Ensino médio, técnico ou superior."], ["nao", "Não aceita", "Só técnico ou superior."]] as const).map(([valor, rotulo, texto]) => {
                     const ativo = valores.aceitaMedio === valor;
                     return (
                       <button key={valor} type="button" role="radio" aria-checked={ativo} onClick={() => definir("aceitaMedio", valor)}
-                        className={cn("flex items-center gap-3 rounded-lg border bg-white px-3 py-2.5 text-left transition", ativo ? "border-violet-600 ring-2 ring-violet-600/20" : "border-slate-200 hover:border-violet-300")}>
-                        <span className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-full border-2", ativo ? "border-violet-700 bg-violet-700 text-white" : "border-slate-300")}>{ativo ? <Check size={12} /> : null}</span>
+                        className={cn("flex items-center gap-3 rounded-[12px] border bg-surface px-3 py-2.5 text-left transition", ativo ? "border-primary ring-2 ring-primary/25" : "border-line hover:border-orange-300")}>
+                        <span className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-full border-2", ativo ? "border-ink bg-ink text-surface" : "border-control")}>{ativo ? <Check size={12} /> : null}</span>
                         <span>
                           <span className="block text-sm font-semibold text-ink">{rotulo}</span>
-                          <span className="block text-xs text-slate-500">{texto}</span>
+                          <span className="block text-xs text-muted">{texto}</span>
                         </span>
                       </button>
                     );
                   })}
                 </div>
-                {campos.aceitaMedio ? <p className="text-xs text-rose-600">{campos.aceitaMedio}</p> : null}
+                {campos.aceitaMedio ? <p className="text-xs text-danger">{campos.aceitaMedio}</p> : null}
               </div>
             ) : null}
           </Bloco>
@@ -325,8 +325,8 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
           <Bloco numero={3} titulo="Jornada" texto="Carga por semana e o horário de segunda a sexta." feito={Boolean(valores.entrada && valores.saida)}>
             <div className="grid gap-3 sm:grid-cols-6">
               <div className="grid content-start gap-1.5 sm:col-span-2">
-                <span className="text-sm font-medium text-slate-700">Carga semanal</span>
-                <FiltroChips rotulo="Carga semanal" valor={valores.cargaHoraria} onChange={(valor) => definir("cargaHoraria", valor)}
+                <span className="text-sm font-medium text-ink">Carga semanal</span>
+                <Segmentos rotulo="Carga semanal" valor={valores.cargaHoraria} onChange={(valor) => definir("cargaHoraria", valor)}
                   opcoes={(tipo === "1" ? ["20", "30"] : ["40", "44"]).map((horas) => ({ id: horas, rotulo: `${horas}h` }))} />
               </div>
               <Field className="sm:col-span-2" label="Entrada" erro={campos.entrada}>
@@ -336,8 +336,8 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
                 <Input type="time" value={valores.saida} onChange={mudar("saida")} aria-invalid={Boolean(campos.saida)} />
               </Field>
             </div>
-            <label className="flex w-fit items-center gap-2 text-sm font-medium text-slate-700">
-              <input type="checkbox" className="h-4 w-4 accent-violet-700" checked={valores.sabado === "sim"} onChange={(event) => definir("sabado", event.target.checked ? "sim" : "")} />
+            <label className="flex w-fit items-center gap-2 text-sm font-medium text-ink">
+              <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={valores.sabado === "sim"} onChange={(event) => definir("sabado", event.target.checked ? "sim" : "")} />
               Também trabalha aos sábados
             </label>
             {valores.sabado === "sim" ? (
@@ -381,16 +381,16 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
           </Bloco>
         </div>
 
-        <aside className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(28_21_36/0.05)] xl:sticky xl:top-20">
+        <aside className="grid gap-3 rounded-[16px] border border-line bg-surface p-4 shadow-card xl:sticky xl:top-20">
           <div>
             <p className="text-[15px] font-bold text-ink">Resumo da vaga</p>
-            <p className="text-sm text-slate-500">Confira antes de abrir.</p>
+            <p className="text-sm text-muted">Confira antes de abrir.</p>
           </div>
           <dl className="grid gap-2 text-sm">
             {resumo.map(([rotulo, valor]) => (
-              <div key={rotulo} className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-2 last:border-b-0">
-                <dt className="shrink-0 text-slate-500">{rotulo}</dt>
-                <dd className={cn("min-w-0 truncate text-right font-semibold", valor ? "text-ink" : "text-slate-300")} title={valor}>{valor || "—"}</dd>
+              <div key={rotulo} className="flex items-baseline justify-between gap-3 border-b border-line pb-2 last:border-b-0">
+                <dt className="shrink-0 text-muted">{rotulo}</dt>
+                <dd className={cn("min-w-0 truncate text-right font-semibold", valor ? "text-ink" : "text-subtle")} title={valor}>{valor || "—"}</dd>
               </div>
             ))}
           </dl>
@@ -398,8 +398,8 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
           <Button type="submit" className="h-11 w-full" disabled={salvar.isPending}>
             <Briefcase size={16} /> {salvar.isPending ? "Abrindo vaga…" : "Abrir vaga"}
           </Button>
-          {faltando ? <p className="text-xs text-slate-500">{faltando === 1 ? "Falta 1 campo" : `Faltam ${faltando} campos`} para abrir a vaga.</p> : <p className="text-xs text-emerald-700">Tudo pronto para abrir.</p>}
-          <button type="button" className="text-sm font-semibold text-slate-500 hover:text-ink" onClick={() => navigate("/vagas")}>Cancelar</button>
+          {faltando ? <p className="text-xs text-muted">{faltando === 1 ? "Falta 1 campo" : `Faltam ${faltando} campos`} para abrir a vaga.</p> : <p className="text-xs text-success">Tudo pronto para abrir.</p>}
+          <button type="button" className="text-sm font-semibold text-muted hover:text-ink" onClick={() => navigate("/vagas")}>Cancelar</button>
         </aside>
       </div>
     </form>

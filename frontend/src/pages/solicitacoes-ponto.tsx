@@ -35,7 +35,7 @@ export function SolicitacoesPonto() {
         <div className="flex gap-2" role="group" aria-label="Situação">
           {([["pendentes", "Pendentes"], ["todas", "Todas"]] as const).map(([valor, rotulo]) => (
             <button key={valor} type="button" aria-pressed={situacao === valor} onClick={() => setSituacao(valor)}
-              className={cn("inline-flex h-9 items-center rounded-lg px-3 text-sm font-semibold ring-1 transition", situacao === valor ? "bg-violet-700 text-white ring-violet-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50")}>
+              className={cn("inline-flex h-9 items-center rounded-[12px] px-3 text-sm font-semibold ring-1 transition", situacao === valor ? "bg-ink text-surface ring-ink" : "bg-surface text-muted ring-line hover:bg-hover")}>
               {rotulo}
             </button>
           ))}
@@ -58,19 +58,19 @@ export function SolicitacoesPonto() {
                 <Card key={`${pedido.origem}-${pedido.id}`} className="grid gap-3 hover:translate-y-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                   <div className="grid gap-1 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link to={`/ponto/colaborador/${pedido.id_candidato}`} className="font-semibold text-violet-700 hover:underline">{pedido.nome}</Link>
+                      <Link to={`/ponto/colaborador/${pedido.id_candidato}`} className="font-semibold text-link hover:underline">{pedido.nome}</Link>
                       <Badge value={pedido.situacao.toLowerCase()}>{pedido.situacao}</Badge>
                     </div>
                     {pedido.origem === "inclusao" ? (
-                      <p className="text-slate-700">{pedido.data} · Incluir marcação esquecida: <b>{pedido.pedido}</b></p>
+                      <p className="text-ink">{pedido.data} · Incluir marcação esquecida: <b>{pedido.pedido}</b></p>
                     ) : (
-                      <p className="text-slate-700">
+                      <p className="text-ink">
                         {pedido.data} · {pedido.tipo}: registrada <b>{pedido.registrado.slice(0, 5) || "sem horário"}</b>, pedido <b>{pedido.pedido}</b>
-                        {pedido.situacao === "Aprovada" && pedido.atual ? <span className="text-slate-500"> (vale {pedido.atual.slice(0, 5)})</span> : null}
+                        {pedido.situacao === "Aprovada" && pedido.atual ? <span className="text-muted"> (vale {pedido.atual.slice(0, 5)})</span> : null}
                       </p>
                     )}
-                    <p className="text-slate-500">Motivo: {pedido.motivo || "—"}</p>
-                    {pedido.resposta ? <p className="text-slate-500">Resposta: {pedido.resposta}</p> : null}
+                    <p className="text-muted">Motivo: {pedido.motivo || "—"}</p>
+                    {pedido.resposta ? <p className="text-muted">Resposta: {pedido.resposta}</p> : null}
                   </div>
                   {pedido.situacao === "Pendente" ? (
                     <div className="flex gap-2">
@@ -105,12 +105,12 @@ function Responder({ pedido, aprovar, aoFechar }: { pedido: Pedido; aprovar: boo
     <Janela titulo={aprovar ? "Aprovar ajuste" : "Recusar ajuste"} aberta onFechar={aoFechar}>
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); enviar.mutate(); }}>
         {pedido.origem === "inclusao" ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             {pedido.nome}, {pedido.data}: incluir o período <b>{pedido.pedido}</b>, que a pessoa não bateu.
             {aprovar ? " A marcação entra no ponto identificada como incluída (sem horário do relógio) e passa a contar nas horas e no saldo." : " Nada entra no ponto."}
           </p>
         ) : (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             {pedido.nome}, {pedido.data}: {pedido.tipo.toLowerCase()} de <b>{pedido.registrado.slice(0, 5) || "sem horário"}</b> para <b>{pedido.pedido}</b>.
             {aprovar ? " O novo horário passa a contar nas horas e no saldo." : " A batida fica como está."}
           </p>

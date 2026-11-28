@@ -38,17 +38,17 @@ export function GestaoPonto() {
   else if (pathname === "/feriados" && liberada("/feriados")) conteudo = <FeriadosPage />;
 
   return (
-    <div className="app-canvas min-h-dvh bg-[#f3f1f7]">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <div className="app-canvas min-h-dvh bg-app">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 md:px-6">
-          <a href="/ponto" className="inline-flex items-center gap-1 text-sm font-semibold text-[#5b21b6] hover:underline"><ArrowLeft size={16} /> Meu ponto</a>
-          <p className="text-sm font-extrabold text-ink">Gestão do ponto da equipe</p>
+          <a href="/ponto" className="inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline"><ArrowLeft size={16} /> Meu ponto</a>
+          <p className="text-sm font-bold text-ink">Gestão do ponto da equipe</p>
         </div>
         {abas.length ? (
           <nav className="menu-sem-barra mx-auto flex w-full max-w-6xl gap-1 overflow-x-auto px-4 pb-2 md:px-6" aria-label="Gestão do ponto">
             {abas.map((aba) => (
               <NavLink key={aba.id} to={aba.link}
-                className={({ isActive }) => cn("shrink-0 rounded-lg px-3 py-2 text-sm font-semibold transition", isActive || (aba.id === "colaboradores" && pathname.startsWith("/ponto/colaborador/")) ? "bg-violet-100 text-violet-800" : "text-slate-600 hover:bg-slate-100")}>
+                className={({ isActive }) => cn("shrink-0 rounded-[12px] px-3 py-2 text-sm font-semibold transition", isActive || (aba.id === "colaboradores" && pathname.startsWith("/ponto/colaborador/")) ? "bg-orange-100 text-link" : "text-muted hover:bg-hover-strong")}>
                 {aba.label}
               </NavLink>
             ))}

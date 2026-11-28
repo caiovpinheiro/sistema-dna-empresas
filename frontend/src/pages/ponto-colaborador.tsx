@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronDown, KeyRound, MessageSquarePlus, Plus, UsersRound }
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Alerta, Badge, Button, Card, Field, Input, Textarea } from "../components/ui";
+import { DnaWorkLogo } from "../components/dna-work-logo";
 import { ApiError, api } from "../lib/api";
 
 type Registro = { id: number; data: string; entrada: string | null; saida: string | null; nsrEntrada: number | null; nsrSaida: number | null };
@@ -112,22 +113,22 @@ export function PontoPage() {
     );
   }, []);
 
-  if (painel.isLoading) return <div className="grid min-h-dvh place-items-center bg-[#f6f3f8] px-4 text-sm text-slate-500">Carregando relógio…</div>;
+  if (painel.isLoading) return <div className="grid min-h-dvh place-items-center bg-app px-4 text-sm text-muted">Carregando relógio…</div>;
   if (painel.isError || !painel.data) return <PontoLoginPage />;
   const dados = painel.data.data;
   const titulo = dados.acao === "saida" ? "Saída" : "Entrada";
   const cabecalho = (
     <div className="flex items-center justify-between gap-3">
       <div>
-        <p className="text-xs font-bold uppercase tracking-wide text-[#5b21b6]">DNA Work</p>
-        <h1 className="text-2xl font-extrabold">{dados.nome}</h1>
-        <p className="text-sm text-slate-500">{dados.empresa}</p>
+        <DnaWorkLogo altura={18} />
+        <h1 className="text-2xl font-bold">{dados.nome}</h1>
+        <p className="text-sm text-muted">{dados.empresa}</p>
       </div>
       <Button type="button" variant="secondary" onClick={() => sair.mutate()}>Sair</Button>
     </div>
   );
   const moldura = (conteudo: ReactNode) => (
-    <div className="min-h-dvh bg-[#f6f3f8] px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]">
+    <div className="min-h-dvh bg-app px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))]">
       <div className="mx-auto grid w-full max-w-lg gap-4">{cabecalho}{conteudo}</div>
     </div>
   );
@@ -139,27 +140,27 @@ export function PontoPage() {
   return moldura(
     <>
         {dados.saidasPendentes.length ? (
-          <div className="grid gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          <div className="grid gap-2 rounded-[16px] bg-warning-bg px-4 py-3 text-sm text-warning" role="status">
             <p className="font-semibold">Ficou faltando a saída:</p>
             <ul className="grid gap-1">
               {dados.saidasPendentes.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-2">
                   <span>{item.data}, entrada às {item.entrada}</span>
-                  <button type="button" className="font-semibold text-[#5b21b6] underline" onClick={() => irPara("solicitacoes", item.id)}>Pedir ajuste</button>
+                  <button type="button" className="font-semibold text-link underline" onClick={() => irPara("solicitacoes", item.id)}>Pedir ajuste</button>
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-amber-800">Sem a saída, esse dia não conta horas. O próximo toque abre uma batida nova.</p>
+            <p className="text-xs text-warning">Sem a saída, esse dia não conta horas. O próximo toque abre uma batida nova.</p>
           </div>
         ) : null}
         <Card className="grid justify-items-center gap-4 text-center hover:translate-y-0">
-          <p className="text-5xl font-extrabold tabular-nums">{agora}</p>
-          {dados.acao === "bloqueado" ? <p className="text-sm font-semibold text-rose-700">{dados.motivo}</p> : (
+          <p className="text-5xl font-bold tabular-nums">{agora}</p>
+          {dados.acao === "bloqueado" ? <p className="text-sm font-semibold text-danger">{dados.motivo}</p> : (
             <form className="grid w-full max-w-xs gap-3" onSubmit={(event) => { event.preventDefault(); setErro(""); bater.mutate(confirmar); }}>
               <p className="text-sm font-semibold">{titulo}</p>
-              {avisoLocal ? <p className="text-xs text-amber-700">{avisoLocal}</p> : null}
-              {confirmar ? <p className="text-sm text-amber-800">A última batida foi há menos de 5 minutos. Envie de novo para confirmar.</p> : null}
-              {erro ? <p className="text-sm text-rose-600" role="alert">{erro}</p> : null}
+              {avisoLocal ? <p className="text-xs text-warning">{avisoLocal}</p> : null}
+              {confirmar ? <p className="text-sm text-warning">A última batida foi há menos de 5 minutos. Envie de novo para confirmar.</p> : null}
+              {erro ? <p className="text-sm text-danger" role="alert">{erro}</p> : null}
               <Button type="submit" className="h-12 rounded-full" disabled={bater.isPending}>{bater.isPending ? "Registrando…" : confirmar ? "Confirmar batida" : `Registrar ${titulo.toLowerCase()}`}</Button>
             </form>
           )}
@@ -169,24 +170,24 @@ export function PontoPage() {
           <Button type="button" variant="secondary" className="h-12" onClick={() => irPara("senha")}><KeyRound size={16} /> Alterar senha</Button>
           {gestao.data?.data.abas.length ? (
             // Página inteira nova: a gestão usa as telas do portal com outro endereço de API (ver usarGestaoDoPonto).
-            <a href="/ponto/gestao" className="col-span-2 inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#5b21b6] px-4 text-sm font-bold text-white hover:bg-[#4c1d95]"><UsersRound size={16} /> Gestão do ponto da equipe</a>
+            <a href="/ponto/gestao" className="col-span-2 inline-flex h-12 items-center justify-center gap-2 rounded-[12px] bg-ink px-4 text-sm font-semibold text-surface hover:bg-brand-raised"><UsersRound size={16} /> Gestão do ponto da equipe</a>
           ) : null}
         </div>
         {comprovante ? (
           <Card className="hover:translate-y-0">
-            <h2 className="font-extrabold">Comprovante</h2>
-            <p className="mt-2 text-sm text-slate-600">{comprovante.tipo === "entrada" ? "Entrada" : "Saída"} em {comprovante.data} às {comprovante.hora}</p>
-            <p className="text-sm text-slate-600">NSR {comprovante.nsr}</p>
+            <h2 className="font-bold">Comprovante</h2>
+            <p className="mt-2 text-sm text-muted">{comprovante.tipo === "entrada" ? "Entrada" : "Saída"} em {comprovante.data} às {comprovante.hora}</p>
+            <p className="text-sm text-muted">NSR {comprovante.nsr}</p>
           </Card>
         ) : null}
         <Card className="hover:translate-y-0">
-          <h2 className="font-extrabold">Últimos registros</h2>
+          <h2 className="font-bold">Últimos registros</h2>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="text-xs uppercase text-slate-400"><tr><th className="py-2">Data</th><th>Entrada</th><th>Saída</th><th>NSR</th></tr></thead>
+              <thead className="text-xs uppercase text-subtle"><tr><th className="py-2">Data</th><th>Entrada</th><th>Saída</th><th>NSR</th></tr></thead>
               <tbody>
                 {dados.registros.map((item) => (
-                  <tr key={item.id} className="border-t border-slate-100">
+                  <tr key={item.id} className="border-t border-line">
                     <td className="py-2">{item.data}</td>
                     <td>{item.entrada || "—"}</td>
                     <td>{item.saida || "Pendente"}</td>
@@ -195,7 +196,7 @@ export function PontoPage() {
                 ))}
               </tbody>
             </table>
-            {dados.registros.length === 0 ? <p className="py-3 text-sm text-slate-500">Nenhuma batida ainda.</p> : null}
+            {dados.registros.length === 0 ? <p className="py-3 text-sm text-muted">Nenhuma batida ainda.</p> : null}
           </div>
         </Card>
     </>,
@@ -204,7 +205,7 @@ export function PontoPage() {
 
 function Voltar({ aoVoltar }: { aoVoltar: () => void }) {
   return (
-    <button type="button" onClick={aoVoltar} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-[#5b21b6] hover:underline">
+    <button type="button" onClick={aoVoltar} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-link hover:underline">
       <ArrowLeft size={16} /> Voltar ao ponto
     </button>
   );
@@ -243,8 +244,8 @@ function SenhaColaborador({ obrigatoria = false, aoSalvar, aoVoltar }: { obrigat
     <>
       {aoVoltar ? <Voltar aoVoltar={aoVoltar} /> : null}
       <Card className="hover:translate-y-0">
-        <h2 className="text-lg font-extrabold">{obrigatoria ? "Crie uma senha nova" : "Alterar senha"}</h2>
-        <p className="mt-1 text-sm text-slate-500">
+        <h2 className="text-lg font-bold">{obrigatoria ? "Crie uma senha nova" : "Alterar senha"}</h2>
+        <p className="mt-1 text-sm text-muted">
           {obrigatoria
             ? "É seu primeiro acesso (ou a empresa criou uma senha nova para você). Crie a sua senha antes de bater o ponto."
             : "Depois de salvar, use a nova senha no próximo login."}
@@ -326,38 +327,38 @@ function SolicitacoesColaborador({ aoVoltar, batidaInicial }: { aoVoltar: () => 
     <>
       <Voltar aoVoltar={aoVoltar} />
       <Card className="hover:translate-y-0">
-        <h2 className="text-lg font-extrabold">Pedir ajuste no ponto</h2>
-        <p className="mt-1 text-sm text-slate-500">Toque no dia para corrigir um horário ou incluir o que você esqueceu de bater. A empresa precisa aprovar.</p>
-        {lista.isLoading ? <p className="mt-4 text-sm text-slate-500">Carregando…</p> : null}
+        <h2 className="text-lg font-bold">Pedir ajuste no ponto</h2>
+        <p className="mt-1 text-sm text-muted">Toque no dia para corrigir um horário ou incluir o que você esqueceu de bater. A empresa precisa aprovar.</p>
+        {lista.isLoading ? <p className="mt-4 text-sm text-muted">Carregando…</p> : null}
         {lista.isError ? <div className="mt-4"><Alerta>{erroGeral(lista.error, "Não foi possível carregar suas batidas.")}</Alerta></div> : null}
         {atencao.length ? (
           <div className="mt-4 grid gap-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Precisa de atenção</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-warning">Precisa de atenção</p>
             <ul className="grid gap-2">{atencao.map(linhaDoDia)}</ul>
           </div>
         ) : null}
         {dias.length ? (
           <div className="mt-4 grid gap-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Seus dias</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-subtle">Seus dias</p>
             <ul className="grid gap-2">{dias.slice(0, mostrar).filter((dia) => !dia.semSaida).map(linhaDoDia)}</ul>
             {mostrar < dias.length ? (
               <Button type="button" variant="secondary" onClick={() => setMostrar(mostrar + POR_PAGINA)}>Ver dias anteriores</Button>
-            ) : <p className="text-center text-xs text-slate-400">Dá para pedir ajuste dos últimos 60 dias.</p>}
+            ) : <p className="text-center text-xs text-subtle">Dá para pedir ajuste dos últimos 60 dias.</p>}
           </div>
         ) : null}
       </Card>
       <Card className="hover:translate-y-0">
-        <h2 className="font-extrabold">Meus pedidos</h2>
-        {!pedidos.length ? <p className="mt-3 text-sm text-slate-500">Nenhum pedido ainda.</p> : (
+        <h2 className="font-bold">Meus pedidos</h2>
+        {!pedidos.length ? <p className="mt-3 text-sm text-muted">Nenhum pedido ainda.</p> : (
           <ul className="mt-3 grid gap-3">
             {pedidos.map((pedido) => (
-              <li key={pedido.chave} className="grid gap-1 border-t border-slate-100 pt-3 text-sm first:border-0 first:pt-0">
+              <li key={pedido.chave} className="grid gap-1 border-t border-line pt-3 text-sm first:border-0 first:pt-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{pedido.data} · {pedido.titulo}</span>
                   <Badge value={pedido.situacao.toLowerCase()}>{pedido.situacao}</Badge>
                 </div>
-                <span className="text-slate-500">{pedido.detalhe} · {pedido.motivo}</span>
-                {pedido.resposta ? <span className="text-slate-600">Resposta da empresa: {pedido.resposta}</span> : null}
+                <span className="text-muted">{pedido.detalhe} · {pedido.motivo}</span>
+                {pedido.resposta ? <span className="text-muted">Resposta da empresa: {pedido.resposta}</span> : null}
               </li>
             ))}
           </ul>
@@ -371,25 +372,25 @@ function SolicitacoesColaborador({ aoVoltar, batidaInicial }: { aoVoltar: () => 
 function LinhaDia({ dia, aberto, aoAbrir, aoEnviar }: { dia: DiaEspelho; aberto: boolean; aoAbrir: () => void; aoEnviar: () => void }) {
   const fimDeSemana = ["Sáb", "Dom"].includes(diaDaSemana(dia.iso));
   return (
-    <li className={`overflow-hidden rounded-xl ring-1 ${aberto ? "ring-[#6d28d9]" : dia.semSaida ? "ring-amber-300" : "ring-slate-200"} ${dia.semSaida ? "bg-amber-50/60" : "bg-white"}`}>
+    <li className={`overflow-hidden rounded-[16px] ring-1 ${aberto ? "ring-primary" : dia.semSaida ? "ring-warning/40" : "ring-line"} ${dia.semSaida ? "bg-warning-bg" : "bg-surface"}`}>
       <button type="button" onClick={aoAbrir} aria-expanded={aberto}
-        className="grid w-full grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-left transition hover:bg-slate-50/70">
-        <span className={`grid leading-tight ${fimDeSemana ? "text-slate-400" : ""}`}>
+        className="grid w-full grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-left transition hover:bg-hover">
+        <span className={`grid leading-tight ${fimDeSemana ? "text-subtle" : ""}`}>
           <span className="text-xs font-semibold uppercase">{diaDaSemana(dia.iso)}</span>
           <span className="text-sm font-bold tabular-nums">{dataCurta(dia.iso)}</span>
         </span>
         <span className="flex flex-wrap gap-1.5">
           {dia.batidas.length ? dia.batidas.map((batida) => (
-            <span key={batida.id} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold tabular-nums text-slate-700">
+            <span key={batida.id} className="inline-flex items-center gap-1 rounded-md bg-sunken px-2 py-1 text-xs font-semibold tabular-nums text-ink">
               {hhmm(batida.entrada) || "—"}
-              <span className="text-slate-400">→</span>
-              {batida.saida ? hhmm(batida.saida) : <span className="text-amber-700">sem saída</span>}
+              <span className="text-subtle">→</span>
+              {batida.saida ? hhmm(batida.saida) : <span className="text-warning">sem saída</span>}
             </span>
-          )) : <span className="text-xs text-slate-400">Sem batidas</span>}
+          )) : <span className="text-xs text-subtle">Sem batidas</span>}
         </span>
         <span className="flex items-center gap-1.5">
           {dia.pedidosPendentes ? <Badge value="pendente">{dia.pedidosPendentes === 1 ? "1 pedido" : `${dia.pedidosPendentes} pedidos`}</Badge> : null}
-          <ChevronDown size={16} className={`text-slate-400 transition ${aberto ? "rotate-180" : ""}`} />
+          <ChevronDown size={16} className={`text-subtle transition ${aberto ? "rotate-180" : ""}`} />
         </span>
       </button>
       {aberto ? <EditorDia dia={dia} aoEnviar={aoEnviar} /> : null}
@@ -434,7 +435,7 @@ function EditorDia({ dia, aoEnviar }: { dia: DiaEspelho; aoEnviar: () => void })
   });
   if (enviado) {
     return (
-      <div className="grid gap-3 border-t border-slate-100 px-3 py-3">
+      <div className="grid gap-3 border-t border-line px-3 py-3">
         <Alerta tom="ok">Pedido enviado. O ponto muda só depois que a empresa aprovar; acompanhe em "Meus pedidos".</Alerta>
         <Button type="button" variant="secondary" onClick={aoEnviar}>Fechar</Button>
       </div>
@@ -445,24 +446,24 @@ function EditorDia({ dia, aoEnviar }: { dia: DiaEspelho; aoEnviar: () => void })
     const valor = horarios[chave] ?? "";
     const mudou = valor !== original;
     return (
-      <label className="grid gap-1 text-xs font-semibold text-slate-500">
+      <label className="grid gap-1 text-xs font-semibold text-muted">
         {rotulo}
         <Input type="time" aria-label={`${rotulo} ${dataCurta(dia.iso)}`} disabled={pendente} value={valor}
-          className={mudou ? "border-[#6d28d9] ring-2 ring-[#6d28d9]/20" : !original ? "border-amber-400" : ""}
+          className={mudou ? "border-primary ring-2 ring-primary/25" : !original ? "border-warning" : ""}
           onChange={(event) => { setErro(""); setHorarios({ ...horarios, [chave]: event.target.value }); }} />
         <span className="min-h-4 font-normal">
-          {pendente ? <span className="text-amber-700">pedido esperando a empresa</span>
-            : mudou ? <span className="text-[#5b21b6]">antes: {original || "sem horário"}</span>
-            : !original ? <span className="text-amber-700">não registrada</span> : null}
+          {pendente ? <span className="text-warning">pedido esperando a empresa</span>
+            : mudou ? <span className="text-link">antes: {original || "sem horário"}</span>
+            : !original ? <span className="text-warning">não registrada</span> : null}
         </span>
       </label>
     );
   };
   return (
-    <form className="grid gap-3 border-t border-slate-100 px-3 py-3" onSubmit={(event) => { event.preventDefault(); setErro(""); enviar.mutate(); }}>
+    <form className="grid gap-3 border-t border-line px-3 py-3" onSubmit={(event) => { event.preventDefault(); setErro(""); enviar.mutate(); }}>
       {dia.batidas.map((batida, indice) => (
         <div key={batida.id} className="grid gap-1">
-          <p className="text-xs font-bold text-slate-600">{dia.batidas.length > 1 ? `${indice + 1}º período` : "Período"}</p>
+          <p className="text-xs font-bold text-muted">{dia.batidas.length > 1 ? `${indice + 1}º período` : "Período"}</p>
           <div className="grid grid-cols-2 gap-3">
             {campoHora(`${batida.id}-entrada`, hhmm(batida.entrada), batida.pendenteEntrada, "Entrada")}
             {campoHora(`${batida.id}-saida`, hhmm(batida.saida), batida.pendenteSaida, "Saída")}
@@ -470,14 +471,14 @@ function EditorDia({ dia, aoEnviar }: { dia: DiaEspelho; aoEnviar: () => void })
         </div>
       ))}
       {novos.map((novo, indice) => (
-        <div key={indice} className="grid gap-1 rounded-lg bg-violet-50/60 p-2">
+        <div key={indice} className="grid gap-1 rounded-[12px] bg-orange-50 p-2">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-[#5b21b6]">Período que não bati</p>
-            <button type="button" className="text-xs font-semibold text-slate-500 hover:text-rose-700" onClick={() => setNovos(novos.filter((_, i) => i !== indice))}>Remover</button>
+            <p className="text-xs font-bold text-link">Período que não bati</p>
+            <button type="button" className="text-xs font-semibold text-muted hover:text-danger" onClick={() => setNovos(novos.filter((_, i) => i !== indice))}>Remover</button>
           </div>
           <div className="grid grid-cols-2 gap-3">
             {(["entrada", "saida"] as const).map((tipo) => (
-              <label key={tipo} className="grid gap-1 text-xs font-semibold text-slate-500">
+              <label key={tipo} className="grid gap-1 text-xs font-semibold text-muted">
                 {tipo === "entrada" ? "Entrada" : "Saída"}
                 <Input type="time" required aria-label={`${tipo === "entrada" ? "Entrada" : "Saída"} do período incluído`} value={novo[tipo]}
                   onChange={(event) => { setErro(""); setNovos(novos.map((item, i) => (i === indice ? { ...item, [tipo]: event.target.value } : item))); }} />
@@ -486,7 +487,7 @@ function EditorDia({ dia, aoEnviar }: { dia: DiaEspelho; aoEnviar: () => void })
           </div>
         </div>
       ))}
-      <button type="button" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-[#5b21b6] hover:underline"
+      <button type="button" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-link hover:underline"
         onClick={() => setNovos([...novos, { entrada: "", saida: "" }])}>
         <Plus size={15} /> Incluir período que não bati
       </button>

@@ -414,9 +414,9 @@ function LoginPage() {
   if (entrou) {
     return (
       <FundoLiquido>
-        <div className="grid w-full max-w-xs justify-items-center rounded-[2rem] bg-white px-6 py-8 text-center shadow-2xl" role="status">
+        <div className="grid w-full max-w-xs justify-items-center rounded-[2rem] bg-surface px-6 py-8 text-center shadow-2xl" role="status">
           <video
-            className="h-40 w-40 rounded-2xl object-contain sm:h-44 sm:w-44"
+            className="h-40 w-40 rounded-[20px] object-contain sm:h-44 sm:w-44"
             src="/login-sucesso.webm"
             autoPlay
             muted
@@ -424,7 +424,7 @@ function LoginPage() {
             aria-label={`Login realizado, ${entrou}`}
             onEnded={() => navigate("/dashboard")}
           />
-          <p className="mt-4 text-lg font-extrabold text-[#1c1524]">Login realizado</p>
+          <p className="mt-4 text-lg font-bold text-[#1c1524]">Login realizado</p>
           <p className="text-sm text-[#6f6578]">{entrou}</p>
         </div>
         </FundoLiquido>
@@ -432,19 +432,19 @@ function LoginPage() {
   }
   return (
     <FundoLiquido>
-      <form className="relative w-full max-w-md rounded-[2rem] bg-white px-5 pb-8 pt-16 shadow-[0_24px_50px_rgb(49_10_80_/_18%)] sm:px-8" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
-        <span className="absolute left-1/2 top-0 z-10 flex h-24 w-32 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl bg-white px-3 shadow-[0_14px_28px_rgb(49_10_80_/_18%)]">
+      <form className="relative w-full max-w-md rounded-[2rem] bg-surface px-5 pb-8 pt-16 shadow-[0_24px_50px_rgb(49_10_80_/_18%)] sm:px-8" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
+        <span className="absolute left-1/2 top-0 z-10 flex h-24 w-32 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[20px] bg-surface px-3 shadow-[0_14px_28px_rgb(49_10_80_/_18%)]">
           <img src="/logo-mono.png" alt="DNA Work" className="h-12 w-full object-contain" />
         </span>
         <label className="relative block">
-          <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
+          <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
           <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="text" autoComplete="username" required placeholder="E-mail" aria-label="E-mail" value={email} onChange={(event) => setEmail(event.target.value)} />
         </label>
         <label className="relative mt-4 block">
-          <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
+          <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
           <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="password" autoComplete="current-password" required placeholder="Senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
         </label>
-        {erro ? <p className="mt-3 text-sm text-rose-600" role="alert">{erro}</p> : null}
+        {erro ? <p className="mt-3 text-sm text-danger" role="alert">{erro}</p> : null}
         <button className="mt-6 h-12 w-full rounded-full bg-[#7c3aed] text-sm font-bold tracking-wide text-white transition duration-200 hover:bg-[#6d28d9] active:scale-[0.98] disabled:opacity-60" disabled={login.isPending}>
           {login.isPending ? "ENTRANDO…" : "ENTRAR"}
         </button>
@@ -470,9 +470,9 @@ function SenhaPage() {
   return (
     <TelaCentral>
       <Card className="w-full max-w-md p-6 sm:p-8">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-50 text-violet-700"><Lock size={20} /></span>
-        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink">Crie uma senha nova</h1>
-        <p className="mt-1 text-sm text-slate-500">É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.</p>
+        <span className="grid h-11 w-11 place-items-center rounded-[16px] bg-orange-50 text-link"><Lock size={20} /></span>
+        <h1 className="mt-4 text-2xl font-bold tracking-tight text-ink">Crie uma senha nova</h1>
+        <p className="mt-1 text-sm text-muted">É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.</p>
         <form className="mt-6 grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (password !== confirma) { setErro("As senhas não conferem."); return; }
@@ -547,8 +547,8 @@ function EmpresaDados() {
         <Card className="p-0">
           <dl className="grid sm:grid-cols-2 lg:grid-cols-3">
             {campos.map(([rotulo, valor]) => (
-              <div key={rotulo} className="border-b border-slate-100 px-4 py-3">
-                <dt className="text-xs font-medium text-slate-500">{rotulo}</dt>
+              <div key={rotulo} className="border-b border-line px-4 py-3">
+                <dt className="text-xs font-medium text-muted">{rotulo}</dt>
                 <dd className="mt-0.5 truncate text-sm font-semibold text-ink">{valor || "—"}</dd>
               </div>
             ))}
@@ -560,13 +560,13 @@ function EmpresaDados() {
           <h2 className="text-base font-bold text-ink">Filiais</h2>
           {empresa.filiais.length ? (
             <Card className="p-0">
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-line">
                 {empresa.filiais.map((filial) => (
                   <li key={`${filial.nome}-${filial.cnpj}`} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600"><Building2 size={16} /></span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-sunken text-muted"><Building2 size={16} /></span>
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-ink">{filial.nome}</p>
-                      <p className="text-xs text-slate-500">{[filial.cnpj, filial.cidade].filter(Boolean).join(" · ") || "Sem CNPJ e cidade"}</p>
+                      <p className="text-xs text-muted">{[filial.cnpj, filial.cidade].filter(Boolean).join(" · ") || "Sem CNPJ e cidade"}</p>
                     </div>
                   </li>
                 ))}

@@ -12,8 +12,8 @@ export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-type Variante = "primary" | "secondary" | "ghost" | "danger" | "on-brand";
-type Tamanho = "sm" | "md" | "lg";
+type Variante = "primary" | "secondary" | "ghost" | "danger" | "on-brand" | "lixeira";
+type Tamanho = "sm" | "md" | "lg" | "icone";
 
 const buttonBase = "inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-[12px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-55";
 
@@ -25,12 +25,15 @@ const variants: Record<Variante, string> = {
   danger: "border-2 border-danger bg-surface text-danger hover:bg-danger-bg",
   /** Botão secundário em cima do azul institucional (banner, menu). */
   "on-brand": "border border-white/20 bg-brand-raised text-on-brand hover:bg-white/10",
+  /** Ícone de apagar: discreto, vermelho ao passar o mouse. */
+  lixeira: "border border-transparent bg-transparent text-muted hover:bg-danger-bg hover:text-danger",
 };
 
 const sizes: Record<Tamanho, string> = {
   sm: "px-3.5 py-1.5 text-[14px] leading-[20px] rounded-[10px]",
   md: "px-4 py-2.5 text-[15px] leading-[22px]",
   lg: "px-6 py-3.5 text-[16px] leading-[24px]",
+  icone: "p-2 text-[14px] leading-5 rounded-[10px]",
 };
 
 export function Button({ variant = "primary", tamanho = "md", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variante; tamanho?: Tamanho }) {
@@ -42,18 +45,43 @@ export function botao(variant: Variante = "primary", extra = "", tamanho: Tamanh
   return cn(buttonBase, variants[variant], sizes[tamanho], extra);
 }
 
-const campoBase = "w-full rounded-[12px] border-[1.5px] border-control bg-surface px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-subtle hover:border-ink focus:border-ink focus:ring-4 focus:ring-[var(--focus-ring)]/10 disabled:cursor-not-allowed disabled:bg-sunken disabled:opacity-70 aria-[invalid=true]:border-danger";
+const campoBase = "w-full min-w-0 rounded-[12px] border-[1.5px] border-control bg-surface text-ink outline-none transition-colors placeholder:text-subtle hover:border-ink focus:border-ink focus:ring-4 focus:ring-[var(--focus-ring)]/10 disabled:cursor-not-allowed disabled:bg-sunken disabled:opacity-70 aria-[invalid=true]:border-danger";
+
+/** Hora e data têm largura mínima própria no navegador: espaço interno menor para caber nas grades compactas. */
+const compacto = (tipo?: string) => (tipo === "time" || tipo === "date" || tipo === "month" ? "px-2.5 text-[14px] tabular-nums" : "px-3.5 text-[15px]");
 
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cn("h-11", campoBase, className)} />;
+  return <input {...props} className={cn("h-11", campoBase, compacto(props.type), className)} />;
 }
 
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cn("h-11 pr-9", campoBase, className)} />;
+  return <select {...props} className={cn("h-11 pl-3.5 pr-9 text-[15px]", campoBase, className)} />;
 }
 
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cn("min-h-24 py-3 leading-6", campoBase, className)} />;
+  return <textarea {...props} className={cn("min-h-24 px-3.5 py-3 text-[15px] leading-6", campoBase, className)} />;
+}
+
+/** Escolha em segmentos (ex.: carga semanal no formulário): um selecionado por vez, como um rádio. */
+export function Segmentos<T extends string>({ opcoes, valor, onChange, rotulo }: {
+  opcoes: Array<{ id: T; rotulo: string }>;
+  valor: T;
+  onChange: (id: T) => void;
+  rotulo: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={rotulo} className="inline-flex h-11 w-fit items-stretch rounded-[12px] border-[1.5px] border-control bg-surface p-1">
+      {opcoes.map((opcao) => {
+        const ativo = opcao.id === valor;
+        return (
+          <button key={opcao.id} type="button" role="radio" aria-checked={ativo} onClick={() => onChange(opcao.id)}
+            className={cn("min-w-14 rounded-[8px] px-3 text-[14px] font-semibold transition-colors", ativo ? "bg-ink text-surface" : "text-muted hover:bg-hover hover:text-ink")}>
+            {opcao.rotulo}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function Field({ label, dica, erro, className = "", children }: { label: string; dica?: string; erro?: string; className?: string; children: ReactNode }) {
@@ -73,8 +101,8 @@ export function Card({ className = "", children }: { className?: string; childre
 /** Título de card com ação opcional à direita ("Ver todas →"), como nos cards do painel do marketing. */
 export function CardTitulo({ titulo, subtitulo, acao }: { titulo: string; subtitulo?: ReactNode; acao?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1 basis-56">
         <h2 className="font-display text-[20px] font-medium leading-[26px] text-ink">{titulo}</h2>
         {subtitulo ? <p className="mt-0.5 text-[14px] leading-5 text-muted">{subtitulo}</p> : null}
       </div>

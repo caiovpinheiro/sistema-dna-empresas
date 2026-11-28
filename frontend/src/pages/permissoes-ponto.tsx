@@ -39,30 +39,30 @@ export function PermissoesPontoLista() {
       <Card className="grid gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex min-w-[14rem] flex-1"><CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar por nome, cargo ou departamento…" /></div>
-          <label className="flex items-center gap-1.5 text-sm text-slate-600"><input type="checkbox" className="accent-violet-700" checked={soComPermissao} onChange={(event) => setSoComPermissao(event.target.checked)} /> Só quem tem permissão</label>
+          <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" className="accent-[var(--text)]" checked={soComPermissao} onChange={(event) => setSoComPermissao(event.target.checked)} /> Só quem tem permissão</label>
         </div>
         {lista.isLoading ? <Skeleton className="h-40" /> : null}
         {lista.isError ? <Alerta>{lista.error instanceof ApiError ? lista.error.message : "Não foi possível carregar os colaboradores."}</Alerta> : null}
         {lista.data ? (
-          <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+          <ul className="divide-y divide-line rounded-[16px] ring-1 ring-line">
             {linhas.map((linha) => (
               <li key={linha.id_candidato}>
-                <Link to={`/usuarios/colaborador/${encodeURIComponent(linha.id_candidato)}`} className="flex flex-wrap items-center gap-3 px-3 py-2.5 transition hover:bg-slate-50">
+                <Link to={`/usuarios/colaborador/${encodeURIComponent(linha.id_candidato)}`} className="flex flex-wrap items-center gap-3 px-3 py-2.5 transition hover:bg-hover">
                   <span className="grid min-w-0 flex-1">
-                    <span className="truncate text-sm font-semibold text-violet-800">{linha.nome}</span>
-                    <span className="truncate text-xs text-slate-500">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
+                    <span className="truncate text-sm font-semibold text-link">{linha.nome}</span>
+                    <span className="truncate text-xs text-muted">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {linha.ativo ? null : <Badge value="Desligado">Desligado</Badge>}
                     {linha.permissoes.length
-                      ? PERMISSOES.filter((item) => linha.permissoes.includes(item.chave)).map((item) => <span key={item.chave} className="rounded-md bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-800">{item.curto}</span>)
-                      : <span className="text-xs text-slate-400">Só o próprio ponto</span>}
+                      ? PERMISSOES.filter((item) => linha.permissoes.includes(item.chave)).map((item) => <span key={item.chave} className="rounded-md bg-orange-100 px-2 py-0.5 text-xs font-semibold text-link">{item.curto}</span>)
+                      : <span className="text-xs text-subtle">Só o próprio ponto</span>}
                   </span>
-                  <ChevronRight size={16} className="shrink-0 text-slate-300" />
+                  <ChevronRight size={16} className="shrink-0 text-subtle" />
                 </Link>
               </li>
             ))}
-            {!linhas.length ? <li className="px-3 py-4 text-sm text-slate-500">Ninguém encontrado.</li> : null}
+            {!linhas.length ? <li className="px-3 py-4 text-sm text-muted">Ninguém encontrado.</li> : null}
           </ul>
         ) : null}
       </Card>
@@ -120,7 +120,7 @@ export function PermissoesColaborador({ id }: { id: string }) {
   const algumaMarcada = Boolean(marcadas?.size);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <Link to="/usuarios" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-slate-500 hover:text-ink"><ArrowLeft size={16} /> Usuários</Link>
+      <Link to="/usuarios" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} /> Usuários</Link>
       <CabecalhoPagina titulo={dados ? `Permissões de ${dados.colaborador.nome}` : "Permissões"}
         descricao={dados ? [dados.colaborador.cargo, dados.colaborador.departamento].filter(Boolean).join(" · ") || "O que este colaborador pode fazer no ponto dos outros." : "O que este colaborador pode fazer no ponto dos outros."} />
       {config.isLoading ? <Skeleton className="h-60" /> : null}
@@ -131,17 +131,17 @@ export function PermissoesColaborador({ id }: { id: string }) {
           <Card className="grid gap-3">
             <div>
               <p className="text-sm font-bold text-ink">1. O que ele pode fazer</p>
-              <p className="text-xs text-slate-500">Marque uma ou mais. Todas valem para os mesmos colaboradores, escolhidos logo abaixo.</p>
+              <p className="text-xs text-muted">Marque uma ou mais. Todas valem para os mesmos colaboradores, escolhidos logo abaixo.</p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               {PERMISSOES.map((item) => {
                 const ativa = marcadas.has(item.chave);
                 return (
-                  <label key={item.chave} className={cn("flex cursor-pointer items-start gap-3 rounded-xl p-3 ring-1 transition", ativa ? "bg-violet-50 ring-violet-300" : "bg-white ring-slate-200 hover:bg-slate-50")}>
-                    <input type="checkbox" className="mt-1 h-4 w-4 accent-violet-700" checked={ativa} onChange={() => trocarPermissao(item.chave)} />
+                  <label key={item.chave} className={cn("flex cursor-pointer items-start gap-3 rounded-[16px] p-3 ring-1 transition", ativa ? "bg-orange-50 ring-orange-300" : "bg-surface ring-line hover:bg-hover")}>
+                    <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--text)]" checked={ativa} onChange={() => trocarPermissao(item.chave)} />
                     <span className="grid gap-0.5">
                       <span className="text-sm font-bold text-ink">{item.titulo}</span>
-                      <span className="text-xs text-slate-500">{item.texto}</span>
+                      <span className="text-xs text-muted">{item.texto}</span>
                     </span>
                   </label>
                 );
@@ -152,18 +152,18 @@ export function PermissoesColaborador({ id }: { id: string }) {
             <Card className="grid gap-3">
               <div>
                 <p className="text-sm font-bold text-ink">2. De quais colaboradores</p>
-                <p className="text-xs text-slate-500">Vale para todas as permissões marcadas acima. Ele nunca responde nem mexe no próprio ponto.</p>
+                <p className="text-xs text-muted">Vale para todas as permissões marcadas acima. Ele nunca responde nem mexe no próprio ponto.</p>
               </div>
               {diferentes ? <Alerta tom="aviso">As permissões dele tinham pessoas diferentes. Juntamos todos numa lista só: ao salvar, todas as permissões passam a valer para os colaboradores abaixo.</Alerta> : null}
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Para quem valem as permissões">
                 {([[true, "Todos os colaboradores"], [false, "Escolher colaboradores"]] as const).map(([valor, rotulo]) => (
                   <button key={rotulo} type="button" role="radio" aria-checked={todos === valor} onClick={() => { mudou(); setTodos(valor); }}
-                    className={cn("inline-flex h-9 items-center rounded-lg px-3 text-sm font-semibold ring-1 transition", todos === valor ? "bg-violet-700 text-white ring-violet-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50")}>
+                    className={cn("inline-flex h-9 items-center rounded-[12px] px-3 text-sm font-semibold ring-1 transition", todos === valor ? "bg-ink text-surface ring-ink" : "bg-surface text-muted ring-line hover:bg-hover")}>
                     {rotulo}
                   </button>
                 ))}
               </div>
-              {todos ? <p className="text-xs text-slate-500">Vale para todos, inclusive quem for cadastrado depois.</p> : (
+              {todos ? <p className="text-xs text-muted">Vale para todos, inclusive quem for cadastrado depois.</p> : (
                 <EscolherColaboradores colaboradores={dados.colaboradores} escolhidos={ids} aoMudar={(novos) => { mudou(); setIds(novos); }} />
               )}
               {!todos && !ids.length ? <Alerta tom="aviso">Nenhum colaborador escolhido: as permissões ficam ligadas, mas sem ninguém para ele cuidar.</Alerta> : null}
@@ -204,24 +204,24 @@ function EscolherColaboradores({ colaboradores, escolhidos, aoMudar }: { colabor
           {todosDaLista ? "Desmarcar" : "Marcar"} {busca ? "os da busca" : "todos"} ({linhas.length})
         </Button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>{escolhidos.length === 1 ? "1 colaborador escolhido" : `${escolhidos.length} colaboradores escolhidos`}</span>
-        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-violet-700" checked={soEscolhidos} onChange={(event) => setSoEscolhidos(event.target.checked)} /> Mostrar só os escolhidos</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[var(--text)]" checked={soEscolhidos} onChange={(event) => setSoEscolhidos(event.target.checked)} /> Mostrar só os escolhidos</label>
       </div>
-      <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200">
+      <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-[16px] ring-1 ring-line">
         {linhas.map((linha) => (
           <li key={linha.id_candidato}>
-            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50">
-              <input type="checkbox" className="h-4 w-4 accent-violet-700" checked={marcados.has(linha.id_candidato)} onChange={() => trocar(linha.id_candidato)} />
+            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-hover">
+              <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={marcados.has(linha.id_candidato)} onChange={() => trocar(linha.id_candidato)} />
               <span className="grid min-w-0 flex-1">
                 <span className="truncate text-sm font-semibold text-ink">{linha.nome}</span>
-                <span className="truncate text-xs text-slate-500">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
+                <span className="truncate text-xs text-muted">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
               </span>
               {linha.ativo ? null : <Badge value="Desligado">Desligado</Badge>}
             </label>
           </li>
         ))}
-        {!linhas.length ? <li className="px-3 py-4 text-sm text-slate-500">Ninguém encontrado.</li> : null}
+        {!linhas.length ? <li className="px-3 py-4 text-sm text-muted">Ninguém encontrado.</li> : null}
       </ul>
     </div>
   );
