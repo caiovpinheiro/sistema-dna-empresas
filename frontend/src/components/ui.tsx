@@ -1,73 +1,113 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
-import { Check } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, CheckCircle2, Inbox, Info, type LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
+
+/*
+ * Componentes compartilhados no design system DNA Work (marketing). As cores vêm dos tokens de index.css
+ * (bg-surface, text-muted, border-line, bg-primary…); nenhuma cor fica escrita aqui.
+ */
 
 /** Junta classes ignorando vazios. */
 export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
-const buttonBase = "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition duration-150 disabled:cursor-not-allowed disabled:opacity-50";
+type Variante = "primary" | "secondary" | "ghost" | "danger" | "on-brand";
+type Tamanho = "sm" | "md" | "lg";
 
-const variants = {
-  primary: "bg-violet-700 text-white shadow-[0_1px_2px_rgb(76_29_149/0.25)] hover:bg-violet-800",
-  secondary: "bg-white text-ink ring-1 ring-slate-200 hover:bg-slate-50",
-  ghost: "text-slate-600 hover:bg-slate-100",
+const buttonBase = "inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-[12px] font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-55";
+
+const variants: Record<Variante, string> = {
+  primary: "border border-transparent bg-primary font-semibold text-on-primary hover:bg-primary-hover active:bg-primary-active",
+  secondary: "border-2 border-control bg-surface text-ink hover:border-[var(--hover-border)] hover:bg-hover active:bg-hover-strong",
+  ghost: "border border-transparent bg-transparent text-link hover:bg-hover-strong active:bg-hover",
   /** Ação que não volta atrás (ex.: cancelar vaga). */
-  danger: "bg-red-600 text-white shadow-[0_1px_2px_rgb(153_27_27/0.25)] hover:bg-red-700",
+  danger: "border-2 border-danger bg-surface text-danger hover:bg-danger-bg",
+  /** Botão secundário em cima do azul institucional (banner, menu). */
+  "on-brand": "border border-white/20 bg-brand-raised text-on-brand hover:bg-white/10",
 };
 
-export function Button({ variant = "primary", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof variants }) {
-  return <button className={cn(buttonBase, variants[variant], className)} {...props} />;
+const sizes: Record<Tamanho, string> = {
+  sm: "px-3.5 py-1.5 text-[14px] leading-[20px] rounded-[10px]",
+  md: "px-4 py-2.5 text-[15px] leading-[22px]",
+  lg: "px-6 py-3.5 text-[16px] leading-[24px]",
+};
+
+export function Button({ variant = "primary", tamanho = "md", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variante; tamanho?: Tamanho }) {
+  return <button className={cn(buttonBase, variants[variant], sizes[tamanho], className)} {...props} />;
 }
 
 /** Mesmo visual do Button, para links (react-router Link recebe className). */
-export function botao(variant: keyof typeof variants = "primary", extra = "") {
-  return cn(buttonBase, variants[variant], extra);
+export function botao(variant: Variante = "primary", extra = "", tamanho: Tamanho = "md") {
+  return cn(buttonBase, variants[variant], sizes[tamanho], extra);
 }
 
-const campoBase = "w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-violet-500 focus:ring-4 focus:ring-violet-600/15";
+const campoBase = "w-full rounded-[12px] border-[1.5px] border-control bg-surface px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-subtle hover:border-ink focus:border-ink focus:ring-4 focus:ring-[var(--focus-ring)]/10 disabled:cursor-not-allowed disabled:bg-sunken disabled:opacity-70 aria-[invalid=true]:border-danger";
 
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cn("h-10", campoBase, className)} />;
+  return <input {...props} className={cn("h-11", campoBase, className)} />;
 }
 
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cn("h-10", campoBase, className)} />;
+  return <select {...props} className={cn("h-11 pr-9", campoBase, className)} />;
 }
 
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cn("min-h-24 py-2 leading-6", campoBase, className)} />;
+  return <textarea {...props} className={cn("min-h-24 py-3 leading-6", campoBase, className)} />;
 }
 
 export function Field({ label, dica, erro, className = "", children }: { label: string; dica?: string; erro?: string; className?: string; children: ReactNode }) {
   return (
     <label className={cn("grid content-start gap-1.5", className)}>
-      <span className="text-sm font-medium text-slate-700">{label}{dica ? <span className="ml-1.5 font-normal text-slate-400">{dica}</span> : null}</span>
+      <span className="text-[14px] font-medium leading-5 text-ink">{label}{dica ? <span className="ml-1.5 font-normal text-subtle">({dica})</span> : null}</span>
       {children}
-      {erro ? <span className="text-xs text-rose-600">{erro}</span> : null}
+      {erro ? <span role="alert" className="inline-flex items-center gap-1.5 text-[13px] font-medium leading-[18px] text-danger"><AlertCircle size={15} className="shrink-0" />{erro}</span> : null}
     </label>
   );
 }
 
 export function Card({ className = "", children }: { className?: string; children: ReactNode }) {
-  return <section className={cn("rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(28_21_36/0.05)]", className)}>{children}</section>;
+  return <section className={cn("rounded-[16px] border border-line bg-surface p-6 shadow-card", className)}>{children}</section>;
+}
+
+/** Título de card com ação opcional à direita ("Ver todas →"), como nos cards do painel do marketing. */
+export function CardTitulo({ titulo, subtitulo, acao }: { titulo: string; subtitulo?: ReactNode; acao?: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <h2 className="font-display text-[20px] font-medium leading-[26px] text-ink">{titulo}</h2>
+        {subtitulo ? <p className="mt-0.5 text-[14px] leading-5 text-muted">{subtitulo}</p> : null}
+      </div>
+      {acao ? <div className="mt-0.5 shrink-0">{acao}</div> : null}
+    </div>
+  );
+}
+
+/** Link de texto com seta, para "Ver todas", "Abrir" etc. */
+export function LinkAcao({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1.5 whitespace-nowrap text-[14px] font-medium leading-5 text-link hover:underline">
+      {children}
+      <span aria-hidden="true">→</span>
+    </Link>
+  );
 }
 
 /** Cabeçalho das telas: título, uma frase do que a tela faz e as ações principais à direita. */
 export function CabecalhoPagina({ titulo, descricao, acoes, children }: { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div className="grid min-w-0 gap-1">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink">{titulo}</h1>
-        {descricao ? <p className="max-w-2xl text-sm text-slate-500">{descricao}</p> : null}
+        <h1 className="font-display text-[28px] font-bold leading-[34px] text-ink sm:text-[32px] sm:leading-[38px]">{titulo}</h1>
+        {descricao ? <p className="max-w-2xl text-[15px] leading-[22px] text-muted">{descricao}</p> : null}
         {children}
       </div>
-      {acoes ? <div className="flex flex-wrap items-center gap-2">{acoes}</div> : null}
+      {acoes ? <div className="flex flex-wrap items-center gap-3">{acoes}</div> : null}
     </header>
   );
 }
 
-/** Filtro em chips: um selecionado por vez, com contagem opcional. */
+/** Filtro em abas (sublinhado laranja na aba ativa), com contagem opcional. Um selecionado por vez. */
 export function FiltroChips<T extends string>({ opcoes, valor, onChange, rotulo }: {
   opcoes: Array<{ id: T; rotulo: string; contagem?: number }>;
   valor: T;
@@ -75,7 +115,7 @@ export function FiltroChips<T extends string>({ opcoes, valor, onChange, rotulo 
   rotulo: string;
 }) {
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label={rotulo}>
+    <div className="flex max-w-full items-center gap-1 overflow-x-auto border-b border-line" role="group" aria-label={rotulo}>
       {opcoes.map((opcao) => {
         const ativo = opcao.id === valor;
         return (
@@ -85,12 +125,15 @@ export function FiltroChips<T extends string>({ opcoes, valor, onChange, rotulo 
             aria-pressed={ativo}
             onClick={() => onChange(opcao.id)}
             className={cn(
-              "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold ring-1 transition",
-              ativo ? "bg-violet-700 text-white ring-violet-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50",
+              "relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-2.5 text-[15px] leading-[22px] transition-colors",
+              ativo ? "font-semibold text-ink" : "font-medium text-muted hover:text-ink",
             )}
           >
             {opcao.rotulo}
-            {opcao.contagem != null ? <span className={cn("tabular-nums", ativo ? "text-violet-100" : "text-slate-400")}>{opcao.contagem}</span> : null}
+            {opcao.contagem != null ? (
+              <span className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold leading-4 tabular-nums", ativo ? "bg-orange-100 text-link" : "bg-sunken text-muted")}>{opcao.contagem}</span>
+            ) : null}
+            {ativo ? <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-primary" /> : null}
           </button>
         );
       })}
@@ -101,44 +144,69 @@ export function FiltroChips<T extends string>({ opcoes, valor, onChange, rotulo 
 /** Quantos resultados a lista mostra. */
 export function Resumo({ total, singular, plural, carregando }: { total: number; singular: string; plural: string; carregando?: boolean }) {
   return (
-    <p className="text-sm text-slate-500" aria-live="polite">
-      {carregando ? "Carregando…" : <><span className="font-bold tabular-nums text-ink">{total.toLocaleString("pt-BR")}</span> {total === 1 ? singular : plural}</>}
+    <p className="text-[14px] text-muted" aria-live="polite">
+      {carregando ? "Carregando…" : <><span className="font-semibold tabular-nums text-ink">{total.toLocaleString("pt-BR")}</span> {total === 1 ? singular : plural}</>}
     </p>
   );
 }
 
-/** Mensagem de erro ou aviso, no mesmo formato em todas as telas. */
-export function Alerta({ children, tom = "erro" }: { children: ReactNode; tom?: "erro" | "aviso" | "info" | "ok" }) {
-  const estilo = tom === "erro" ? "bg-rose-50 text-rose-700" : tom === "aviso" ? "bg-amber-50 text-amber-800" : tom === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-violet-50 text-violet-800";
-  return <p role={tom === "erro" ? "alert" : "status"} className={cn("rounded-lg px-3 py-2 text-sm", estilo)}>{children}</p>;
-}
-
-const badgeStyles: Record<string, string> = {
-  aberta: "bg-emerald-50 text-emerald-800",
-  ativo: "bg-emerald-50 text-emerald-800",
-  paga: "bg-emerald-50 text-emerald-800",
-  pausada: "bg-amber-50 text-amber-800",
-  pendente: "bg-amber-50 text-amber-800",
-  contratada: "bg-sky-50 text-sky-800",
-  fechada: "bg-slate-100 text-slate-600",
-  encerrado: "bg-slate-100 text-slate-600",
-  inativo: "bg-slate-100 text-slate-600",
-  ferias: "bg-sky-50 text-sky-800",
-  recesso: "bg-sky-50 text-sky-800",
-  desligado: "bg-slate-100 text-slate-600",
-  "fora do ponto": "bg-amber-50 text-amber-800",
-  vencida: "bg-rose-50 text-rose-700",
-  aprovada: "bg-emerald-50 text-emerald-800",
-  recusada: "bg-rose-50 text-rose-700",
-  // Almoço a menos de 1 hora da entrada ou da saída: vermelho forte, para a empresa enxergar logo.
-  almoco: "bg-red-600 text-white",
-  estagio: "bg-violet-50 text-violet-800",
-  clt: "bg-sky-50 text-sky-800",
+const alertas: Record<"erro" | "aviso" | "info" | "ok", { caixa: string; icone: string; Icone: LucideIcon }> = {
+  erro: { caixa: "border-danger bg-danger-bg", icone: "text-danger", Icone: AlertCircle },
+  aviso: { caixa: "border-warning bg-warning-bg", icone: "text-warning", Icone: AlertTriangle },
+  info: { caixa: "border-info bg-info-bg", icone: "text-info", Icone: Info },
+  ok: { caixa: "border-success bg-success-bg", icone: "text-success", Icone: CheckCircle2 },
 };
 
-/** Selo de situação ou modalidade. A cor sai do texto normalizado (Aberta, Estágio, CLT…). */
-export function Badge({ value, children }: { value?: string | null; children: ReactNode }) {
-  return <span className={cn("inline-flex whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold", badgeStyles[chave(value)] ?? "bg-slate-100 text-slate-700")}>{children}</span>;
+/** Mensagem de erro, aviso, informação ou sucesso, no mesmo formato em todas as telas. */
+export function Alerta({ children, tom = "erro" }: { children: ReactNode; tom?: "erro" | "aviso" | "info" | "ok" }) {
+  const { caixa, icone, Icone } = alertas[tom];
+  return (
+    <div role={tom === "erro" ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-[12px] border px-4 py-3 text-[14px] leading-5 text-ink", caixa)}>
+      <Icone size={18} className={cn("mt-px shrink-0", icone)} aria-hidden="true" />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+type Tom = "info" | "brand" | "neutral" | "success" | "warning" | "danger" | "forte";
+
+const tons: Record<Tom, string> = {
+  info: "bg-info-bg text-info",
+  brand: "bg-orange-100 text-link",
+  neutral: "bg-sunken text-muted",
+  success: "bg-success-bg text-success",
+  warning: "bg-warning-bg text-warning",
+  danger: "bg-danger-bg text-danger",
+  /** Alerta que precisa saltar aos olhos (ex.: almoço perto da entrada). */
+  forte: "bg-danger text-white",
+};
+
+const tomDoValor: Record<string, Tom> = {
+  aberta: "success",
+  ativo: "success",
+  paga: "success",
+  aprovada: "success",
+  pausada: "warning",
+  pendente: "warning",
+  "fora do ponto": "warning",
+  contratada: "info",
+  ferias: "info",
+  recesso: "info",
+  clt: "info",
+  estagio: "brand",
+  fechada: "neutral",
+  encerrado: "neutral",
+  inativo: "neutral",
+  desligado: "neutral",
+  vencida: "danger",
+  recusada: "danger",
+  almoco: "forte",
+};
+
+/** Selo de situação ou modalidade. O tom sai do texto normalizado (Aberta, Estágio, CLT…) ou de `tom`. */
+export function Badge({ value, tom, children }: { value?: string | null; tom?: Tom; children: ReactNode }) {
+  const escolhido = tom ?? tomDoValor[chave(value)] ?? "neutral";
+  return <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] font-medium leading-[18px]", tons[escolhido])}>{children}</span>;
 }
 
 export function chave(valor?: string | null) {
@@ -149,33 +217,77 @@ export function chave(valor?: string | null) {
 }
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-xl bg-slate-200/70", className)} />;
+  return <div aria-hidden="true" className={cn("animate-pulse rounded-[16px] bg-sunken", className)} />;
 }
 
-export function Empty({ titulo, texto, acao }: { titulo: string; texto: string; acao?: ReactNode }) {
+/** Lista vazia: ícone num círculo laranja claro, título, texto e ação opcional. */
+export function Empty({ titulo, texto, acao, icone: Icone = Inbox }: { titulo: string; texto: string; acao?: ReactNode; icone?: LucideIcon }) {
   return (
-    <div className="grid justify-items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white/60 px-6 py-12 text-center">
-      <h3 className="text-base font-semibold text-ink">{titulo}</h3>
-      <p className="max-w-md text-sm text-slate-500">{texto}</p>
-      {acao ? <div className="mt-3">{acao}</div> : null}
+    <div className="flex flex-col items-center rounded-[16px] border border-dashed border-line bg-surface px-6 py-10 text-center">
+      <div className="mb-4 grid h-16 w-16 place-items-center rounded-full bg-orange-100 text-link"><Icone size={26} aria-hidden="true" /></div>
+      <h3 className="font-display text-[18px] font-medium leading-6 text-ink">{titulo}</h3>
+      <p className="mt-1.5 max-w-md text-[14px] leading-5 text-muted">{texto}</p>
+      {acao ? <div className="mt-5">{acao}</div> : null}
     </div>
   );
 }
 
-/** Bloco numerado de formulário, como nos cadastros do interno. */
+/** Bloco numerado de formulário: número laranja no passo atual e azul com ✓ quando o passo já está completo. */
 export function Bloco({ numero, titulo, texto, feito = false, children }: { numero: number; titulo: string; texto: string; feito?: boolean; children: ReactNode }) {
   return (
-    <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(28_21_36/0.05)] md:p-5">
+    <section className="grid gap-5 rounded-[16px] border border-line bg-surface p-5 shadow-card md:p-6">
       <header className="flex items-start gap-3">
-        <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-bold", feito ? "bg-emerald-50 text-emerald-800" : "bg-violet-700 text-white")}>
-          {feito ? <Check size={14} /> : numero}
+        <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full text-[14px] font-bold", feito ? "bg-ink text-surface" : "bg-primary text-on-primary")}>
+          {feito ? <Check size={16} /> : numero}
         </span>
         <div>
-          <h2 className="text-base font-bold text-ink">{titulo}</h2>
-          <p className="text-sm text-slate-500">{texto}</p>
+          <h2 className="font-display text-[18px] font-medium leading-6 text-ink">{titulo}</h2>
+          <p className="text-[14px] leading-5 text-muted">{texto}</p>
         </div>
       </header>
       {children}
     </section>
+  );
+}
+
+/** Iniciais num círculo (azul institucional ou laranja claro). */
+export function Avatar({ nome, tom = "laranja", tamanho = "md", className = "" }: { nome: string; tom?: "azul" | "laranja"; tamanho?: "sm" | "md" | "lg"; className?: string }) {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const iniciais = ((partes[0]?.[0] ?? "") + (partes.length > 1 ? partes[partes.length - 1][0] : "")).toUpperCase() || "?";
+  const medida = tamanho === "sm" ? "h-9 w-9 text-[13px]" : tamanho === "lg" ? "h-14 w-14 text-[18px]" : "h-11 w-11 text-[14px]";
+  return (
+    <span aria-hidden="true" className={cn("inline-flex shrink-0 select-none items-center justify-center rounded-full font-display font-bold", medida, tom === "azul" ? "bg-ink text-surface" : "bg-orange-200 text-ink", className)}>
+      {iniciais}
+    </span>
+  );
+}
+
+/** Indicador do painel: rótulo, ícone em quadrado laranja claro, número grande e contexto. Vira link com `to`. */
+export function StatCard({ rotulo, valor, contexto, icone: Icone, to }: { rotulo: string; valor: ReactNode; contexto?: ReactNode; icone: LucideIcon; to?: string }) {
+  const conteudo = (
+    <div className="flex h-full flex-col justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <span className="text-[14px] font-medium leading-5 text-muted">{rotulo}</span>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-orange-100 text-link"><Icone size={20} aria-hidden="true" /></span>
+      </div>
+      <div>
+        <div className="font-display text-[40px] font-bold leading-[44px] tabular-nums text-ink">{valor}</div>
+        {contexto ? <p className="mt-1.5 text-[14px] leading-5 text-muted">{contexto}</p> : null}
+      </div>
+    </div>
+  );
+  const classe = "block rounded-[16px] border border-line bg-surface p-6 text-left shadow-card transition-colors";
+  return to
+    ? <Link to={to} className={cn(classe, "hover:border-[var(--hover-border)] hover:bg-hover")}>{conteudo}</Link>
+    : <div className={classe}>{conteudo}</div>;
+}
+
+/** Barra de progresso fina (laranja sobre trilho cinza azulado). */
+export function Progresso({ valor, total, rotulo }: { valor: number; total: number; rotulo: string }) {
+  const pct = total > 0 ? Math.min(100, Math.round((valor / total) * 100)) : 0;
+  return (
+    <div className="h-1.5 overflow-hidden rounded-full bg-sunken" role="meter" aria-label={rotulo} aria-valuemin={0} aria-valuemax={total} aria-valuenow={valor}>
+      <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+    </div>
   );
 }

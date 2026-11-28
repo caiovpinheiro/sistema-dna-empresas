@@ -1,20 +1,141 @@
 @import "tailwindcss";
 
+/*
+ * Identidade DNA Work (design system do marketing, tema claro).
+ * Toda cor do portal sai destes tokens: componentes e telas usam var(--…) ou as classes do @theme abaixo.
+ */
+:root,
+[data-theme="claro"] {
+  --bg-app: #F4F5FA;
+  --surface: #FFFEFB;
+  --surface-sunken: #ECEEF6;
+  --surface-warm: #FFEBDA;
+  --surface-info: #E4F3FE;
+  --surface-brand: #1D1E4C;
+  --surface-brand-raised: #2B2C66;
+  --text: #1D1E4C;
+  --text-muted: #5B5D7E;
+  --text-subtle: #6A6C8C;
+  --on-brand: #FFFEFB;
+  --on-brand-muted: #B8BAD6;
+  --link: #A84700;
+  --orange-50: #FFF6EE;
+  --orange-100: #FFEBDA;
+  --orange-200: #FFD9B8;
+  --orange-300: #FFC08A;
+  --orange-400: #FFA14D;
+  --orange-500: #FF7A08;
+  --orange-600: #E86A00;
+  --orange-700: #A84700;
+  --primary: #FF7A08;
+  --primary-hover: #FF8D2F;
+  --primary-active: #F26E00;
+  --on-primary: #1D1E4C;
+  --primary-subtle: #FFEBDA;
+  --potential: #70C1FB;
+  --border: #E3E4EF;
+  --border-control: #7C7E9C;
+  --focus-ring: #1D1E4C;
+  --focus-ring-on-brand: #70C1FB;
+  --success: #1B6E45;
+  --success-subtle: #E3F4EA;
+  --warning: #8A5A00;
+  --warning-subtle: #FFF3CC;
+  --danger: #B3261E;
+  --danger-subtle: #FDE8E6;
+  --info: #1F5F99;
+  --shadow-sm: 0 1px 2px rgba(29, 30, 76, 0.06);
+  --shadow-md: 0 4px 16px rgba(29, 30, 76, 0.10);
+  --shadow-lg: 0 16px 48px rgba(29, 30, 76, 0.20);
+  --hover-bg: var(--orange-50);
+  --hover-bg-strong: var(--orange-100);
+  --hover-border: var(--border-control);
+  --hover-brand: rgba(255, 254, 251, 0.08);
+  --overlay: rgba(5, 0, 18, 0.55);
+}
+
 @theme {
-  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --color-purple-brand: #6a4b84;
-  --color-ink: #1c1524;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* Classes curtas para os tokens (bg-surface, text-muted, border-line, bg-primary…). */
+@theme inline {
+  --color-ink: var(--text);
+  --color-app: var(--bg-app);
+  --color-surface: var(--surface);
+  --color-sunken: var(--surface-sunken);
+  --color-warm: var(--surface-warm);
+  --color-info-bg: var(--surface-info);
+  --color-brand: var(--surface-brand);
+  --color-brand-raised: var(--surface-brand-raised);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-on-brand: var(--on-brand);
+  --color-on-brand-muted: var(--on-brand-muted);
+  --color-link: var(--link);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-on-primary: var(--on-primary);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-potential: var(--potential);
+  --color-line: var(--border);
+  --color-control: var(--border-control);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-subtle);
+  --color-info: var(--info);
+  --color-hover: var(--hover-bg);
+  --color-hover-strong: var(--hover-bg-strong);
+  --color-orange-50: var(--orange-50);
+  --color-orange-100: var(--orange-100);
+  --color-orange-200: var(--orange-200);
+  --color-orange-300: var(--orange-300);
+  --color-orange-400: var(--orange-400);
+  --color-orange-500: var(--orange-500);
+  --color-orange-600: var(--orange-600);
+  --color-orange-700: var(--orange-700);
+  --shadow-card: var(--shadow-sm);
+  --shadow-float: var(--shadow-md);
+  --shadow-pop: var(--shadow-lg);
+}
+
+html {
+  background-color: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: #f3f1f7;
-  color: #1c1524;
+  background: var(--bg-app);
+  color: var(--text);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
 }
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* Banner de boas-vindas: azul institucional com o brilho laranja e azul do marketing. */
+.hero-banner-bg {
+  background-color: var(--surface-brand);
+  background-image:
+    radial-gradient(ellipse 52% 85% at 96% 0%, rgba(255, 122, 8, 0.24) 0%, rgba(255, 122, 8, 0) 68%),
+    radial-gradient(ellipse 46% 70% at 72% 110%, rgba(112, 193, 251, 0.16) 0%, rgba(112, 193, 251, 0) 65%);
+}
+
+@keyframes dna-spin { to { transform: rotate(360deg); } }
+.dna-spinner { animation: dna-spin 0.8s linear infinite; }
 
 button, a, input, select, textarea {
   font: inherit;
@@ -282,34 +403,41 @@ button, a {
   font-weight: 600;
 }
 
-.acao-purple { background: #f3e8f5; color: #6a4b84; }
-.acao-purple:hover { background: #eadcf2; }
+.acao-purple { background: var(--orange-100); color: var(--link); }
+.acao-purple:hover { background: var(--orange-200); }
 
 .data-table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text);
 }
 
 .data-table th {
-  padding: 0.7rem 1rem;
-  border-bottom: 1px solid #ddd6e6;
-  color: #6b6475;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .data-table td {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid #ebe7f0;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 
 .data-table tbody tr:last-child td { border-bottom: 0; }
-.data-table tbody tr:hover { background: #faf8fc; }
-.data-table a { color: #6d28d9; font-weight: 600; }
-.data-table a:hover { color: #4c1d95; text-decoration: underline; }
+.data-table tbody tr { transition: background-color 150ms ease; }
+.data-table tbody tr:hover { background: var(--hover-bg); }
+.data-table a { color: var(--text); font-weight: 600; }
+.data-table a:hover { color: var(--link); text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
   .nav-sub,
@@ -323,8 +451,13 @@ button, a {
 }
 
 :focus-visible {
-  outline: 2px solid #7c3aed;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* No menu e no banner (fundo azul), o anel de foco fica azul claro para aparecer. */
+.on-brand :focus-visible {
+  outline-color: var(--focus-ring-on-brand);
 }
 
 /* Menu lateral: continua rolando (roda do mouse, toque, teclado), mas sem a barra de rolagem por cima dos itens. */

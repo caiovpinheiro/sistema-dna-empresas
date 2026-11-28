@@ -42,7 +42,7 @@ export function Janela({ titulo, descricao, aberta, onFechar, larga = false, chi
   if (!aberta) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--overlay)] sm:items-center sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onFechar();
       }}
@@ -52,15 +52,15 @@ export function Janela({ titulo, descricao, aberta, onFechar, larga = false, chi
         role="dialog"
         aria-modal="true"
         aria-labelledby={idTitulo}
-        className={`grid max-h-[92vh] w-full gap-4 overflow-y-auto rounded-t-2xl bg-[#f6f4f8] p-4 shadow-2xl sm:rounded-2xl sm:p-5 ${larga ? "sm:max-w-5xl" : "sm:max-w-3xl"}`}
+        className={`grid max-h-[92vh] w-full gap-5 overflow-y-auto rounded-t-[24px] border border-line bg-surface p-5 shadow-pop sm:max-h-[90vh] sm:rounded-[24px] sm:p-6 ${larga ? "sm:max-w-5xl" : "sm:max-w-3xl"}`}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-4">
           <div className="grid gap-1">
-            <h2 id={idTitulo} className="text-lg font-extrabold tracking-tight text-ink">{titulo}</h2>
-            {descricao ? <p className="text-sm text-slate-500">{descricao}</p> : null}
+            <h2 id={idTitulo} className="font-display text-[22px] font-bold leading-7 text-ink">{titulo}</h2>
+            {descricao ? <p className="text-[14px] leading-5 text-muted">{descricao}</p> : null}
           </div>
-          <button type="button" aria-label="Fechar" onClick={onFechar} className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200 hover:text-ink">
-            <X size={18} />
+          <button type="button" aria-label="Fechar janela" onClick={onFechar} className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] text-muted transition-colors hover:bg-hover hover:text-ink">
+            <X size={20} />
           </button>
         </div>
         {children}
