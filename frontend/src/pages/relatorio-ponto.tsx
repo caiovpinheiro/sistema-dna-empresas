@@ -18,8 +18,8 @@ export function horasMin(minutos: number, comSinal = false) {
 
 /** Saldo colorido: verde sobrando, vermelho faltando. */
 export function Saldo({ minutos, className = "" }: { minutos: number | null | undefined; className?: string }) {
-  if (minutos === null || minutos === undefined) return <span className="text-slate-400">—</span>;
-  return <span className={cn("font-bold tabular-nums", minutos < 0 ? "text-rose-700" : minutos > 0 ? "text-emerald-700" : "text-slate-500", className)}>{horasMin(minutos, true)}</span>;
+  if (minutos === null || minutos === undefined) return <span className="text-subtle">—</span>;
+  return <span className={cn("font-bold tabular-nums", minutos < 0 ? "text-danger" : minutos > 0 ? "text-success" : "text-muted", className)}>{horasMin(minutos, true)}</span>;
 }
 
 type LinhaRelatorio = {
@@ -84,7 +84,7 @@ export function RelatorioPonto() {
             const ativo = atalho.de === periodo.de && atalho.ate === periodo.ate;
             return (
               <button key={atalho.rotulo} type="button" aria-pressed={ativo} onClick={() => escolher(atalho.de, atalho.ate)}
-                className={cn("inline-flex h-9 items-center rounded-lg px-3 text-sm font-semibold ring-1 transition", ativo ? "bg-violet-700 text-white ring-violet-700" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50")}>
+                className={cn("inline-flex h-9 items-center rounded-[12px] px-3 text-sm font-semibold ring-1 transition", ativo ? "bg-ink text-surface ring-ink" : "bg-surface text-muted ring-line hover:bg-hover")}>
                 {atalho.rotulo}
               </button>
             );
@@ -102,10 +102,10 @@ export function RelatorioPonto() {
       {!relatorio.isLoading && !relatorio.isError ? (
         <>
           <div className="grid gap-3 sm:grid-cols-4">
-            <Card><p className="text-xs font-semibold text-slate-500">Horas trabalhadas</p><p className="text-xl font-extrabold tabular-nums text-ink">{horasMin(total.feitos)}</p></Card>
-            <Card><p className="text-xs font-semibold text-slate-500">Horas previstas</p><p className="text-xl font-extrabold tabular-nums text-ink">{horasMin(total.previstos)}</p></Card>
-            <Card><p className="text-xs font-semibold text-slate-500">Saldo do período</p><p className="text-xl"><Saldo minutos={total.saldo} /></p></Card>
-            <Card><p className="text-xs font-semibold text-slate-500">Faltas</p><p className="text-xl font-extrabold tabular-nums text-ink">{total.faltas}</p></Card>
+            <Card><p className="text-xs font-semibold text-muted">Horas trabalhadas</p><p className="text-xl font-bold tabular-nums text-ink">{horasMin(total.feitos)}</p></Card>
+            <Card><p className="text-xs font-semibold text-muted">Horas previstas</p><p className="text-xl font-bold tabular-nums text-ink">{horasMin(total.previstos)}</p></Card>
+            <Card><p className="text-xs font-semibold text-muted">Saldo do período</p><p className="text-xl"><Saldo minutos={total.saldo} /></p></Card>
+            <Card><p className="text-xs font-semibold text-muted">Faltas</p><p className="text-xl font-bold tabular-nums text-ink">{total.faltas}</p></Card>
           </div>
           <Resumo total={linhas.length} singular="colaborador" plural="colaboradores" />
           {!linhas.length ? <Empty titulo={busca ? "Nada encontrado" : "Ninguém no período"} texto={busca ? "Confira a grafia ou limpe a busca." : "Não há colaboradores no ponto neste período."} /> : null}
@@ -123,14 +123,14 @@ export function RelatorioPonto() {
                       {linhas.map((linha) => (
                         <tr key={linha.id_candidato}>
                           <td>
-                            <Link to={linkPessoa(linha)} className="font-semibold text-violet-700 hover:underline">{linha.nome}</Link>
-                            <div className="text-xs text-slate-500">{[linha.cargo, linha.modalidade].filter(Boolean).join(" · ")}</div>
+                            <Link to={linkPessoa(linha)} className="font-semibold text-link hover:underline">{linha.nome}</Link>
+                            <div className="text-xs text-muted">{[linha.cargo, linha.modalidade].filter(Boolean).join(" · ")}</div>
                           </td>
-                          <td className="text-sm text-slate-600">{linha.jornada || "—"}</td>
+                          <td className="text-sm text-muted">{linha.jornada || "—"}</td>
                           <td className="tabular-nums">{linha.diasTrabalhados}</td>
                           <td className="tabular-nums">{horasMin(linha.feitos)}</td>
-                          {temNoturno ? <td className="tabular-nums text-slate-500">{linha.noturnos ? horasMin(linha.noturnos) : "—"}</td> : null}
-                          <td className="tabular-nums text-slate-500">{horasMin(linha.previstos)}</td>
+                          {temNoturno ? <td className="tabular-nums text-muted">{linha.noturnos ? horasMin(linha.noturnos) : "—"}</td> : null}
+                          <td className="tabular-nums text-muted">{horasMin(linha.previstos)}</td>
                           <td><Saldo minutos={linha.saldo} /></td>
                           <td><Saldo minutos={linha.saldoTotal} /></td>
                           <td><Ocorrencias linha={linha} /></td>
@@ -142,18 +142,18 @@ export function RelatorioPonto() {
               </Card>
               <div className="grid gap-3 md:hidden">
                 {linhas.map((linha) => (
-                  <Link key={linha.id_candidato} to={linkPessoa(linha)} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-4">
+                  <Link key={linha.id_candidato} to={linkPessoa(linha)} className="grid gap-2 rounded-[16px] border border-line bg-surface p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-semibold text-violet-700">{linha.nome}</p>
-                        <p className="text-xs text-slate-500">{[linha.cargo, linha.jornada].filter(Boolean).join(" · ")}</p>
+                        <p className="font-semibold text-link">{linha.nome}</p>
+                        <p className="text-xs text-muted">{[linha.cargo, linha.jornada].filter(Boolean).join(" · ")}</p>
                       </div>
-                      <ChevronRight size={16} className="text-slate-400" />
+                      <ChevronRight size={16} className="text-subtle" />
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-sm">
-                      <span><span className="block text-xs text-slate-500">Trabalhado</span>{horasMin(linha.feitos)}</span>
-                      <span><span className="block text-xs text-slate-500">Período</span><Saldo minutos={linha.saldo} /></span>
-                      <span><span className="block text-xs text-slate-500">Total</span><Saldo minutos={linha.saldoTotal} /></span>
+                      <span><span className="block text-xs text-muted">Trabalhado</span>{horasMin(linha.feitos)}</span>
+                      <span><span className="block text-xs text-muted">Período</span><Saldo minutos={linha.saldo} /></span>
+                      <span><span className="block text-xs text-muted">Total</span><Saldo minutos={linha.saldoTotal} /></span>
                     </div>
                     <Ocorrencias linha={linha} />
                   </Link>
@@ -161,7 +161,7 @@ export function RelatorioPonto() {
               </div>
             </>
           ) : null}
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted">
             Saldo do período: horas feitas menos as previstas, já com a tolerância da lei (5 min por batida, até 10 min no dia).
             Saldo total: do início do contrato até hoje. O dia de hoje só entra depois de fechado.
           </p>
@@ -179,6 +179,6 @@ function Ocorrencias({ linha }: { linha: LinhaRelatorio }) {
   if (linha.atestados) itens.push(["Ativo", linha.atestados === 1 ? "1 atestado" : `${linha.atestados} atestados`]);
   if (linha.almocoPerto) itens.push(["almoco", linha.almocoPerto === 1 ? "1 almoço perto da entrada ou saída" : `${linha.almocoPerto} almoços perto da entrada ou saída`]);
   if (linha.estagioAcima) itens.push(["pendente", "Estágio acima da jornada"]);
-  if (!itens.length) return <span className="text-sm text-slate-400">—</span>;
+  if (!itens.length) return <span className="text-sm text-subtle">—</span>;
   return <div className="flex flex-wrap gap-1">{itens.map(([valor, texto]) => <Badge key={texto} value={valor}>{texto}</Badge>)}</div>;
 }

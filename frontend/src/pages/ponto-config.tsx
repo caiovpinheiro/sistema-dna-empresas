@@ -64,17 +64,17 @@ export function ApagarColaborador({ id, nome, desligado, aoReativar }: { id: str
   }
   return (
     <>
-      <Button variant="secondary" className="text-red-700" onClick={() => { alterar.reset(); setAberta(true); }}>
+      <Button variant="danger" onClick={() => { alterar.reset(); setAberta(true); }}>
         <Trash2 size={16} aria-hidden /> Apagar colaborador
       </Button>
       <Janela titulo={`Apagar ${nome}?`} aberta={aberta} onFechar={() => { if (!alterar.isPending) setAberta(false); }}>
         <div className="grid gap-4">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             A pessoa sai da lista de colaboradores e não consegue mais bater ponto.
           </p>
           <Field label="Último dia de trabalho" erro={alterar.error instanceof ApiError ? alterar.error.campos?.ultimoDia : undefined}>
             <Input type="date" value={ultimoDia} max={hoje} required onChange={(event) => setUltimoDia(event.target.value)} />
-            <span className="text-xs text-slate-500">Depois desse dia o relatório não conta falta.</span>
+            <span className="text-xs text-muted">Depois desse dia o relatório não conta falta.</span>
           </Field>
           <Alerta tom="info">
             As batidas, o banco de horas, as férias e os atestados ficam guardados, porque a lei obriga a empresa a manter os
@@ -116,10 +116,10 @@ export function RedefinirSenha({ id, nome }: { id: string; nome: string }) {
           </div>
         ) : (
           <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); salvar.mutate(); }}>
-            <p className="text-sm text-slate-600">Use quando a pessoa esqueceu a senha ou ainda não tem acesso ao app do ponto. A senha atual deixa de valer.</p>
+            <p className="text-sm text-muted">Use quando a pessoa esqueceu a senha ou ainda não tem acesso ao app do ponto. A senha atual deixa de valer.</p>
             <Field label="Senha provisória" erro={salvar.error instanceof ApiError ? salvar.error.campos?.senha : undefined}>
               <Input type="password" autoComplete="new-password" minLength={6} required value={senha} onChange={(event) => setSenha(event.target.value)} />
-              <span className="text-xs text-slate-500">Pelo menos 6 caracteres. No primeiro login a pessoa troca por uma dela.</span>
+              <span className="text-xs text-muted">Pelo menos 6 caracteres. No primeiro login a pessoa troca por uma dela.</span>
             </Field>
             {salvar.error && !(salvar.error instanceof ApiError && salvar.error.campos?.senha) ? <Alerta>{mensagem(salvar.error, "Não foi possível salvar a senha.")}</Alerta> : null}
             <div className="flex justify-end gap-2">
@@ -169,10 +169,10 @@ function Jornada({ id, atual, estagio }: { id: string; atual: Configuracao; esta
   return (
     <Card className="grid content-start gap-4 md:p-5">
       <div className="flex items-start gap-3">
-        <span className="rounded-lg bg-violet-50 p-2 text-violet-700"><CalendarDays size={18} /></span>
+        <span className="rounded-[12px] bg-orange-50 p-2 text-link"><CalendarDays size={18} /></span>
         <div>
-          <h2 className="text-sm font-extrabold text-ink">Jornada de trabalho</h2>
-          <p className="text-xs text-slate-500">Os dias e o horário de trabalho da pessoa. Sem jornada, todo dia aparece como folga.</p>
+          <h2 className="text-sm font-bold text-ink">Jornada de trabalho</h2>
+          <p className="text-xs text-muted">Os dias e o horário de trabalho da pessoa. Sem jornada, todo dia aparece como folga.</p>
         </div>
       </div>
       {!jornadas.isLoading && !lista.length ? (
@@ -190,15 +190,15 @@ function Jornada({ id, atual, estagio }: { id: string; atual: Configuracao; esta
           </Select>
         </Field>
         {escolhida ? (
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm tabular-nums text-slate-600">
+          <p className="rounded-[12px] bg-app px-3 py-2 text-sm tabular-nums text-muted">
             {escolhida.resumo || "Nenhum dia de trabalho"}
-            {escolhida.completa ? null : <> · <Link className="font-semibold text-violet-700 underline" to="/jornadas">complete o horário</Link></>}
+            {escolhida.completa ? null : <> · <Link className="font-semibold text-link underline" to="/jornadas">complete o horário</Link></>}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={salvar.isPending || !mudou || !jornada}>{salvar.isPending ? "Salvando…" : "Salvar jornada"}</Button>
-          {salvo && !mudou ? <span className="text-sm font-semibold text-emerald-700" role="status">Jornada salva.</span> : null}
-          {salvar.error && !campos.jornada ? <span className="text-sm font-semibold text-red-700" role="alert">{mensagem(salvar.error, "Não foi possível salvar.")}</span> : null}
+          {salvo && !mudou ? <span className="text-sm font-semibold text-success" role="status">Jornada salva.</span> : null}
+          {salvar.error && !campos.jornada ? <span className="text-sm font-semibold text-danger" role="alert">{mensagem(salvar.error, "Não foi possível salvar.")}</span> : null}
         </div>
       </form>
     </Card>
@@ -236,14 +236,14 @@ function Ferias({ id, periodos, estagio }: { id: string; periodos: Configuracao[
   return (
     <Card className="grid content-start gap-4 md:p-5">
       <div className="flex items-start gap-3">
-        <span className="rounded-lg bg-sky-50 p-2 text-sky-700"><Plane size={18} /></span>
+        <span className="rounded-[12px] bg-info-bg p-2 text-info"><Plane size={18} /></span>
         <div>
-          <h2 className="text-sm font-extrabold text-ink">{nome}</h2>
-          <p className="text-xs text-slate-500">Nesses dias o ponto não deixa bater, e o relatório mostra "{nome}" sem contar horas.</p>
+          <h2 className="text-sm font-bold text-ink">{nome}</h2>
+          <p className="text-xs text-muted">Nesses dias o ponto não deixa bater, e o relatório mostra "{nome}" sem contar horas.</p>
         </div>
       </div>
       {estagio ? (
-        <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs leading-5 text-sky-900">
+        <p className="rounded-[12px] bg-info-bg px-3 py-2 text-xs leading-5 text-info">
           Estagiário não tem férias, tem <strong>recesso</strong> (Lei 11.788/2008): 30 dias a cada ano de estágio, proporcional
           se o contrato for menor, pago quando há bolsa e de preferência nas férias escolares. Não pode ser vendido.
         </p>
@@ -253,10 +253,10 @@ function Ferias({ id, periodos, estagio }: { id: string; periodos: Configuracao[
         <Field label="Último dia" erro={campos.fim}><Input aria-label={`Último dia ${deNome}`} type="date" value={fim} min={inicio || undefined} onChange={(event) => setFim(event.target.value)} /></Field>
         <Button type="submit" className="h-10" disabled={adicionar.isPending}>{adicionar.isPending ? "Salvando…" : "Adicionar"}</Button>
       </form>
-      {adicionar.error && !Object.keys(campos).length ? <p className="text-sm font-semibold text-red-700" role="alert">{mensagem(adicionar.error, `Não foi possível salvar ${estagio ? "o recesso" : "as férias"}.`)}</p> : null}
-      {excluir.error ? <p className="text-sm font-semibold text-red-700" role="alert">{mensagem(excluir.error, `Não foi possível excluir ${estagio ? "o recesso" : "as férias"}.`)}</p> : null}
+      {adicionar.error && !Object.keys(campos).length ? <p className="text-sm font-semibold text-danger" role="alert">{mensagem(adicionar.error, `Não foi possível salvar ${estagio ? "o recesso" : "as férias"}.`)}</p> : null}
+      {excluir.error ? <p className="text-sm font-semibold text-danger" role="alert">{mensagem(excluir.error, `Não foi possível excluir ${estagio ? "o recesso" : "as férias"}.`)}</p> : null}
       {periodos.length ? (
-        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+        <ul className="divide-y divide-line rounded-[12px] border border-line">
           {periodos.map((periodo) => {
             const agora = periodo.inicio <= hoje && periodo.fim >= hoje;
             return (
@@ -267,11 +267,11 @@ function Ferias({ id, periodos, estagio }: { id: string; periodos: Configuracao[
                   {confirmando === periodo.id ? (
                     <span className="flex items-center gap-1">
                       <span className="text-xs font-semibold text-ink">Excluir?</span>
-                      <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setConfirmando(null)}>Voltar</Button>
-                      <Button variant="danger" className="px-2.5 py-1 text-xs" onClick={() => excluir.mutate(periodo.id)} disabled={excluir.isPending}>Excluir</Button>
+                      <Button variant="ghost" tamanho="sm" onClick={() => setConfirmando(null)}>Voltar</Button>
+                      <Button variant="danger" tamanho="sm" onClick={() => excluir.mutate(periodo.id)} disabled={excluir.isPending}>Excluir</Button>
                     </span>
                   ) : (
-                    <Button variant="ghost" className="px-2 py-1 text-slate-500 hover:text-red-700" aria-label={`Excluir ${nome.toLowerCase()} de ${dataBr(periodo.inicio)} a ${dataBr(periodo.fim)}`} onClick={() => { excluir.reset(); setConfirmando(periodo.id); }}>
+                    <Button variant="lixeira" tamanho="icone" aria-label={`Excluir ${nome.toLowerCase()} de ${dataBr(periodo.inicio)} a ${dataBr(periodo.fim)}`} onClick={() => { excluir.reset(); setConfirmando(periodo.id); }}>
                       <Trash2 size={16} />
                     </Button>
                   )}
@@ -280,7 +280,7 @@ function Ferias({ id, periodos, estagio }: { id: string; periodos: Configuracao[
             );
           })}
         </ul>
-      ) : <p className="text-sm text-slate-500">{estagio ? "Nenhum recesso cadastrado." : "Nenhuma férias cadastrada."}</p>}
+      ) : <p className="text-sm text-muted">{estagio ? "Nenhum recesso cadastrado." : "Nenhuma férias cadastrada."}</p>}
     </Card>
   );
 }

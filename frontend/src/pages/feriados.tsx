@@ -27,14 +27,14 @@ const SEMANA_LONGA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta
 const ABRANGENCIA = { municipal: "Municipal", estadual: "Estadual", empresa: "Da empresa" } as const;
 
 const COR: Record<Tipo, string> = {
-  nacional: "bg-violet-600 text-white",
-  empresa: "bg-amber-400 text-amber-950",
-  facultativo: "bg-sky-50 text-sky-800 ring-1 ring-inset ring-dashed ring-sky-400",
+  nacional: "bg-ink text-surface",
+  empresa: "bg-primary text-on-primary",
+  facultativo: "bg-info-bg text-info ring-1 ring-inset ring-dashed ring-potential",
 };
 const BOLINHA: Record<Tipo, string> = {
-  nacional: "bg-violet-600",
-  empresa: "bg-amber-400",
-  facultativo: "border border-dashed border-sky-500 bg-sky-50",
+  nacional: "bg-ink",
+  empresa: "bg-primary",
+  facultativo: "border border-dashed border-info bg-info-bg",
 };
 
 function hojeSp() {
@@ -90,10 +90,10 @@ export function FeriadosPage() {
       <Card className="flex flex-wrap items-center justify-between gap-3 md:p-4">
         <div className="flex items-center gap-1" role="group" aria-label="Ano">
           <Button variant="ghost" aria-label="Ano anterior" onClick={() => setAno((valor) => valor - 1)}><ChevronLeft size={18} /></Button>
-          <span className="min-w-16 text-center text-lg font-extrabold tabular-nums text-ink" aria-live="polite">{ano}</span>
+          <span className="min-w-16 text-center text-lg font-bold tabular-nums text-ink" aria-live="polite">{ano}</span>
           <Button variant="ghost" aria-label="Próximo ano" onClick={() => setAno((valor) => valor + 1)}><ChevronRight size={18} /></Button>
         </div>
-        <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-600">
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-muted">
           {(["nacional", "empresa", "facultativo"] as Tipo[]).map((tipo) => (
             <li key={tipo} className="flex items-center gap-1.5">
               <span className={cn("h-3 w-3 rounded-full", BOLINHA[tipo])} aria-hidden="true" />
@@ -130,11 +130,11 @@ function Mes({ ano, mes, nome, porData }: { ano: number; mes: number; nome: stri
   return (
     <Card className="grid content-start gap-2 md:p-4">
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-extrabold text-ink">{nome}</h2>
-        {doMes.length ? <span className="text-xs font-semibold text-slate-500">{doMes.length} {doMes.length === 1 ? "feriado" : "feriados"}</span> : null}
+        <h2 className="text-sm font-bold text-ink">{nome}</h2>
+        {doMes.length ? <span className="text-xs font-semibold text-muted">{doMes.length} {doMes.length === 1 ? "feriado" : "feriados"}</span> : null}
       </div>
       <div className="grid grid-cols-7 gap-0.5 text-center text-[11px]">
-        {SEMANA.map((letra, i) => <span key={i} className="py-1 font-bold text-slate-400" aria-hidden="true">{letra}</span>)}
+        {SEMANA.map((letra, i) => <span key={i} className="py-1 font-bold text-subtle" aria-hidden="true">{letra}</span>)}
         {celulas.map((dia, i) => {
           if (dia === null) return <span key={`v${i}`} />;
           const data = `${ano}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
@@ -149,7 +149,7 @@ function Mes({ ano, mes, nome, porData }: { ano: number; mes: number; nome: stri
               aria-label={titulo ? `${dia} de ${MESES[mes].toLowerCase()}: ${titulo}` : undefined}
               className={cn(
                 "mx-auto flex h-7 w-7 items-center justify-center rounded-full tabular-nums",
-                tipo ? cn(COR[tipo], "font-bold") : fimDeSemana ? "text-slate-400" : "text-slate-700",
+                tipo ? cn(COR[tipo], "font-bold") : fimDeSemana ? "text-subtle" : "text-ink",
                 data === hoje && "outline outline-2 outline-offset-1 outline-ink",
               )}
             >
@@ -159,11 +159,11 @@ function Mes({ ano, mes, nome, porData }: { ano: number; mes: number; nome: stri
         })}
       </div>
       {doMes.length ? (
-        <ul className="grid gap-1 border-t border-slate-100 pt-2 text-xs">
+        <ul className="grid gap-1 border-t border-line pt-2 text-xs">
           {doMes.map(([data, lista]) => (
             <li key={data} className="flex gap-2">
-              <span className="w-5 shrink-0 font-bold tabular-nums text-slate-500">{Number(data.slice(8))}</span>
-              <span className="min-w-0 text-slate-700">{lista.map((item) => item.nome).join(" · ")}</span>
+              <span className="w-5 shrink-0 font-bold tabular-nums text-muted">{Number(data.slice(8))}</span>
+              <span className="min-w-0 text-ink">{lista.map((item) => item.nome).join(" · ")}</span>
             </li>
           ))}
         </ul>
@@ -185,12 +185,12 @@ function Lista({ ano, dias }: { ano: number; dias: Dia[] }) {
   const erro = excluir.error instanceof ApiError ? excluir.error.message : excluir.error ? "Não foi possível excluir o feriado." : "";
   return (
     <Card className="p-0">
-      <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-extrabold text-ink">Feriados de {ano}</h2>
+      <h2 className="border-b border-line px-4 py-3 text-sm font-bold text-ink">Feriados de {ano}</h2>
       {erro ? <div className="px-4 pt-3"><Alerta>{erro}</Alerta></div> : null}
       {dias.length === 0 ? (
         <div className="p-4"><Empty titulo="Nenhum feriado neste ano" texto="Cadastre os feriados da sua cidade e os dias de folga da empresa." /></div>
       ) : (
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-line">
           {dias.map((dia, indice) => {
             const [a, m, d] = dia.data.split("-");
             const item = dia.cadastrado;
@@ -199,11 +199,11 @@ function Lista({ ano, dias }: { ano: number; dias: Dia[] }) {
                 <span className={cn("h-3 w-3 shrink-0 rounded-full", BOLINHA[dia.tipo])} aria-hidden="true" />
                 <div className="w-28 shrink-0 text-sm">
                   <p className="font-bold tabular-nums text-ink">{d}/{m}/{a}</p>
-                  <p className="text-xs text-slate-500">{SEMANA_LONGA[diaDaSemana(dia.data)]}</p>
+                  <p className="text-xs text-muted">{SEMANA_LONGA[diaDaSemana(dia.data)]}</p>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-ink">{dia.nome}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted">
                     {item
                       ? [ABRANGENCIA[item.abrangencia], item.local, item.fixo ? "Todo ano" : `Só em ${ano}`, item.facultativo ? "Ponto facultativo" : null].filter(Boolean).join(" · ")
                       : "Nacional · automático"}

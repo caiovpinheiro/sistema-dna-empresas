@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { filtrar } from "../lib/busca";
 import { dataBr, dinheiro, haQuantoTempo, primeiroNome } from "../lib/formato";
-import { Alerta, Badge, CabecalhoPagina, Card, Empty, FiltroChips, Input, Resumo, Skeleton, botao, chave } from "../components/ui";
+import { Alerta, Badge, CabecalhoPagina, Card, CardTitulo, Empty, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, botao, chave } from "../components/ui";
 
 type Linha = Record<string, string | number | null>;
 export type Acesso = { href: string; label: string };
@@ -40,10 +40,10 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
 
   if (painel.isLoading) {
     return (
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-        <Skeleton className="h-24" />
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-28" />)}</div>
-        <Skeleton className="h-64" />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6" role="status" aria-label="Carregando o painel">
+        <Skeleton className="h-48 rounded-[24px]" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-40" />)}</div>
+        <Skeleton className="h-72" />
       </div>
     );
   }
@@ -60,92 +60,80 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <section className="relative overflow-hidden rounded-2xl bg-[linear-gradient(120deg,#2e1065_0%,#5b21b6_55%,#7c3aed_100%)] px-5 py-6 text-white shadow-[0_18px_40px_rgb(76_29_149/0.22)] md:px-7 md:py-7">
-        <span aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-fuchsia-400/25 blur-3xl" />
-        <span aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-violet-300/20 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-4">
-          <div className="grid min-w-0 gap-1">
-            <p className="text-sm first-letter:uppercase text-violet-100">{hoje}</p>
-            <h1 className="text-2xl font-extrabold tracking-tight md:text-3xl">{saudacao}{primeiroNome(nome) ? `, ${primeiroNome(nome)}` : ""}!</h1>
-            <p className="truncate text-sm text-violet-100">{[dados.empresa, dados.cnpj].filter(Boolean).join(" · ")}</p>
+      <section aria-label="Boas-vindas" className="on-brand hero-banner-bg rounded-[24px] p-6 text-on-brand shadow-card sm:p-8">
+        <div className="flex flex-col justify-between gap-6 xl:flex-row xl:items-center">
+          <div className="min-w-0 max-w-xl">
+            <p className="text-[12px] font-semibold uppercase leading-4 tracking-[1px] text-orange-400">{hoje}</p>
+            <h1 className="mt-2 font-display text-[28px] font-bold leading-[34px] text-on-brand [text-wrap:balance] sm:text-[36px] sm:leading-[40px]">
+              {saudacao}{primeiroNome(nome) ? `, ${primeiroNome(nome)}` : ""}!
+            </h1>
+            <p className="mt-2.5 text-[15px] leading-[22px] text-on-brand-muted sm:text-[16px] sm:leading-6">
+              {[dados.empresa, dados.cnpj].filter(Boolean).join(" · ")}
+            </p>
           </div>
-          {abrirVaga ? (
-            <Link to={abrirVaga} className="botao inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-violet-800 shadow-sm hover:bg-violet-50">
-              <Plus size={16} /> Abrir vaga
-            </Link>
+          {abrirVaga || liberado("/vagas") ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
+              {abrirVaga ? <Link to={abrirVaga} className={botao("primary", "botao")}><Plus size={18} /> Abrir nova vaga</Link> : null}
+              {liberado("/vagas") ? <Link to="/vagas" className={botao("on-brand", "botao")}>Ver vagas</Link> : null}
+            </div>
           ) : null}
         </div>
       </section>
 
-      <section className={`grid gap-3 sm:grid-cols-2 ${indicadores.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`} aria-label="Números da empresa">
-        {indicadores.map((item) => {
-          const conteudo = (
-            <>
-              <div className="flex items-center justify-between">
-                <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-50 text-violet-700"><item.icone size={19} /></span>
-                {liberado(item.href) ? <ChevronRight size={18} className="text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-violet-600" /> : null}
-              </div>
-              <p className="mt-4 text-3xl font-extrabold tabular-nums tracking-tight text-ink">{item.valor.toLocaleString("pt-BR")}</p>
-              <p className="text-sm font-semibold text-slate-700">{item.titulo}</p>
-              <p className="text-xs text-slate-500">{item.texto}</p>
-            </>
-          );
-          const classe = "group rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(28_21_36/0.05)]";
-          return liberado(item.href)
-            ? <Link key={item.href} to={item.href} className={`${classe} transition hover:-translate-y-0.5 hover:border-violet-200 hover:shadow-[0_10px_24px_rgb(76_29_149/0.08)]`}>{conteudo}</Link>
-            : <article key={item.href} className={classe}>{conteudo}</article>;
-        })}
+      <section className={`grid gap-4 sm:grid-cols-2 ${indicadores.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`} aria-label="Números da empresa">
+        {indicadores.map((item) => (
+          <StatCard key={item.href} rotulo={item.titulo} valor={item.valor.toLocaleString("pt-BR")} contexto={item.texto} icone={item.icone} to={liberado(item.href) ? item.href : undefined} />
+        ))}
       </section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {liberado("/vagas") ? (
           <Card className="p-0">
-            <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
-              <div>
-                <h2 className="text-base font-bold text-ink">Vagas em aberto</h2>
-                <p className="text-sm text-slate-500">As mais recentes. Clique para ver os detalhes.</p>
-              </div>
-              <Link to="/vagas" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-50">Ver todas <ChevronRight size={15} /></Link>
-            </header>
-            {vagas.isLoading ? <div className="grid gap-2 p-4">{Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-12" />)}</div> : null}
-            {vagas.isError ? <div className="p-4"><Alerta>Não foi possível carregar as vagas.</Alerta></div> : null}
+            <div className="px-6 pb-2 pt-6">
+              <CardTitulo titulo="Vagas em aberto" subtitulo="As mais recentes. Abra para ver os detalhes." acao={<LinkAcao to="/vagas">Ver todas as vagas</LinkAcao>} />
+            </div>
+            {vagas.isLoading ? <div className="grid gap-2 p-6 pt-2">{Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-14" />)}</div> : null}
+            {vagas.isError ? <div className="p-6 pt-2"><Alerta>Não foi possível carregar as vagas.</Alerta></div> : null}
             {!vagas.isLoading && !vagas.isError && abertas.length === 0 ? (
-              <div className="grid justify-items-center gap-1 px-6 py-10 text-center">
-                <p className="font-semibold text-ink">Nenhuma vaga em aberto</p>
-                <p className="text-sm text-slate-500">Quando precisar contratar, abra uma vaga e a DNA Work começa a seleção.</p>
-                {abrirVaga ? <Link to={abrirVaga} className={botao("primary", "botao mt-3")}><Plus size={16} /> Abrir vaga</Link> : null}
+              <div className="p-6 pt-2">
+                <Empty icone={Briefcase} titulo="Nenhuma vaga em aberto" texto="Quando precisar contratar, abra uma vaga e a DNA Work começa a seleção." acao={abrirVaga ? <Link to={abrirVaga} className={botao("primary", "botao")}><Plus size={18} /> Abrir nova vaga</Link> : null} />
               </div>
             ) : null}
-            <ul className="divide-y divide-slate-100">
-              {abertas.map((vaga) => (
-                <li key={vaga.id}>
-                  <Link to={`/vagas/${vaga.id}`} className="flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-700"><Briefcase size={16} /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-ink">{vaga.cargo || "Vaga"}</span>
-                      <span className="block truncate text-xs text-slate-500">{[vaga.cidade, vaga.vagas ? `${vaga.vagas} ${Number(vaga.vagas) === 1 ? "posição" : "posições"}` : null, haQuantoTempo(vaga.dataabertura) ? `aberta ${haQuantoTempo(vaga.dataabertura)}` : null].filter(Boolean).join(" · ")}</span>
-                    </span>
-                    {vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : null}
-                    <ChevronRight size={16} className="shrink-0 text-slate-300" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {abertas.length ? (
+              <ul className="divide-y divide-line px-2 pb-2">
+                {abertas.map((vaga) => (
+                  <li key={vaga.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[12px] px-4 py-4 transition-colors hover:bg-hover">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                      <p className="truncate text-[15px] font-semibold leading-[22px] text-ink">{vaga.cargo || "Vaga"}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : null}
+                        <span className="text-[13px] text-muted">{[vaga.cidade, haQuantoTempo(vaga.dataabertura) ? `aberta ${haQuantoTempo(vaga.dataabertura)}` : null].filter(Boolean).join(" · ")}</span>
+                      </div>
+                    </div>
+                    <div className="mr-auto text-left sm:mr-0 sm:text-right">
+                      <p className="font-display text-[18px] font-bold leading-6 tabular-nums text-ink">{vaga.vagas ?? "—"}</p>
+                      <p className="text-[12px] leading-4 text-muted">{Number(vaga.vagas) === 1 ? "posição" : "posições"}</p>
+                    </div>
+                    <Link to={`/vagas/${vaga.id}`} className={botao("secondary", "botao", "sm")}>Abrir vaga</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </Card>
         ) : <div className="hidden lg:block" />}
 
         {atalhos.length ? (
           <Card className="p-0">
-            <h2 className="border-b border-slate-100 px-4 py-3.5 text-base font-bold text-ink">Acesso rápido</h2>
-            <ul className="grid p-2">
+            <div className="px-6 pb-2 pt-6"><CardTitulo titulo="Acesso rápido" /></div>
+            <ul className="grid gap-1 p-3 pt-1">
               {atalhos.map((acesso) => {
                 const Icone = ICONES[acesso.href] ?? FileText;
                 return (
                   <li key={acesso.href}>
-                    <Link to={acesso.href} className="flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-ink">
-                      <span className="grid h-8 w-8 place-items-center rounded-lg bg-slate-100 text-slate-600"><Icone size={16} /></span>
+                    <Link to={acesso.href} className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-hover">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-orange-100 text-link"><Icone size={18} /></span>
                       <span className="flex-1">{acesso.label}</span>
-                      <ChevronRight size={15} className="text-slate-300" />
+                      <ChevronRight size={16} className="text-subtle" />
                     </Link>
                   </li>
                 );
@@ -162,7 +150,7 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
 export function CampoBusca({ valor, onChange, placeholder }: { valor: string; onChange: (valor: string) => void; placeholder: string }) {
   return (
     <div className="relative min-w-0 flex-1">
-      <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
       <Input className="pl-9" type="search" aria-label={placeholder} placeholder={placeholder} value={valor} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
@@ -171,7 +159,7 @@ export function CampoBusca({ valor, onChange, placeholder }: { valor: string; on
 /** Valor de célula: situação e modalidade viram selo; datas ficam no formato brasileiro. */
 export function Celula({ chave: coluna, valor }: { chave: string; valor: string | number | null | undefined }) {
   const texto = valor === null || valor === undefined || String(valor).trim() === "" ? "—" : String(valor);
-  if (texto === "—") return <span className="text-slate-400">—</span>;
+  if (texto === "—") return <span className="text-subtle">—</span>;
   if (["situacao", "modalidade", "contrato"].includes(coluna)) return <Badge value={texto}>{texto}</Badge>;
   if (/^data|inicio$|^fim$|abertura|datainicio|datacadastro|data_entrevista/.test(coluna)) return <span className="whitespace-nowrap tabular-nums">{dataBr(texto)}</span>;
   return <>{texto}</>;
@@ -247,7 +235,7 @@ export function TabelaLinhas({ linhas, colunas, linkNome, linkColuna = "nome", a
                   ))}
                   <td className="w-px whitespace-nowrap text-right">
                     <div className="flex items-center justify-end gap-1">
-                      {href ? <Link to={href} aria-label="Abrir" className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs">Abrir <ChevronRight size={14} /></Link> : null}
+                      {href ? <Link to={href} aria-label="Abrir" className="inline-flex items-center gap-1 rounded-[12px] px-2 py-1 text-xs">Abrir <ChevronRight size={14} /></Link> : null}
                       {acao?.(linha)}
                     </div>
                   </td>
@@ -257,18 +245,18 @@ export function TabelaLinhas({ linhas, colunas, linkNome, linkColuna = "nome", a
           </tbody>
         </table>
       </div>
-      <ul className="divide-y divide-slate-100 md:hidden">
+      <ul className="divide-y divide-line md:hidden">
         {linhas.map((linha, index) => {
           const href = linkNome?.(linha) ?? null;
           const titulo = String(linha[principal.chave] ?? "—");
           return (
             <li key={String(linha.id ?? linha.id_candidato ?? index)} className="grid gap-2 px-4 py-3">
-              {href ? <Link to={href} className="flex items-center justify-between gap-2 font-semibold text-violet-800">{titulo}<ChevronRight size={16} className="shrink-0 text-slate-300" /></Link> : <p className="font-semibold text-ink">{titulo}</p>}
+              {href ? <Link to={href} className="flex items-center justify-between gap-2 font-semibold text-link">{titulo}<ChevronRight size={16} className="shrink-0 text-subtle" /></Link> : <p className="font-semibold text-ink">{titulo}</p>}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
                 {resto.map((coluna) => (
                   <div key={coluna.chave} className="min-w-0">
-                    <dt className="text-xs text-slate-500">{coluna.titulo}</dt>
-                    <dd className="truncate text-slate-800"><Celula chave={coluna.chave} valor={linha[coluna.chave]} /></dd>
+                    <dt className="text-xs text-muted">{coluna.titulo}</dt>
+                    <dd className="truncate text-ink"><Celula chave={coluna.chave} valor={linha[coluna.chave]} /></dd>
                   </div>
                 ))}
               </dl>
@@ -297,13 +285,13 @@ export function Faturas() {
       {!lista.isLoading && !lista.isError && linhas.length === 0 ? <Empty titulo={situacao === "aberta" ? "Nenhuma fatura em aberto" : "Nenhuma fatura nesta situação"} texto={situacao === "aberta" ? "Tudo em dia por aqui." : "Troque a situação para ver as outras faturas."} /> : null}
       {linhas.length ? (
         <Card className="p-0">
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {linhas.map((linha) => (
               <li key={linha.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-700"><Wallet size={18} /></span>
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[16px] bg-orange-50 text-link"><Wallet size={18} /></span>
                 <div className="min-w-0 flex-1">
-                  <Link to={`/faturas/${linha.id}`} className="block truncate font-semibold text-ink hover:text-violet-700">{linha.competencia || "Fatura"}</Link>
-                  <p className="text-xs text-slate-500">Vencimento {dataBr(linha.vencimento)}{linha.pagamento ? ` · Pago em ${dataBr(linha.pagamento)}` : ""}</p>
+                  <Link to={`/faturas/${linha.id}`} className="block truncate font-semibold text-ink hover:text-link">{linha.competencia || "Fatura"}</Link>
+                  <p className="text-xs text-muted">Vencimento {dataBr(linha.vencimento)}{linha.pagamento ? ` · Pago em ${dataBr(linha.pagamento)}` : ""}</p>
                 </div>
                 <p className="text-base font-bold tabular-nums text-ink">{linha.valor ? dinheiro(linha.valor) : "—"}</p>
                 <Badge value={linha.situacao}>{linha.situacao}</Badge>
@@ -334,7 +322,7 @@ export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
   const longos = (campo: { valor: string }) => campo.valor.length > 80 || campo.valor.includes("\n");
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <button type="button" onClick={() => navigate(voltar)} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-slate-500 hover:text-ink">
+      <button type="button" onClick={() => navigate(voltar)} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-muted hover:text-ink">
         <ArrowLeft size={16} /> {rotuloVoltar}
       </button>
       {ficha.isLoading ? <Skeleton className="h-72" /> : null}
@@ -350,20 +338,20 @@ export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
           <Card className="p-0">
             <dl className="grid sm:grid-cols-2 lg:grid-cols-3">
               {dados.campos.filter((campo) => campo.valor !== "—" && !longos(campo)).map((campo) => (
-                <div key={campo.rotulo} className="border-b border-slate-100 px-4 py-3">
-                  <dt className="text-xs font-medium text-slate-500">{campo.rotulo}</dt>
+                <div key={campo.rotulo} className="border-b border-line px-4 py-3">
+                  <dt className="text-xs font-medium text-muted">{campo.rotulo}</dt>
                   <dd className="mt-0.5 text-sm font-semibold text-ink">{campo.valor}</dd>
                 </div>
               ))}
             </dl>
             {dados.campos.filter((campo) => campo.valor !== "—" && longos(campo)).map((campo) => (
-              <div key={campo.rotulo} className="border-b border-slate-100 px-4 py-3 last:border-b-0">
-                <dt className="text-xs font-medium text-slate-500">{campo.rotulo}</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{campo.valor}</dd>
+              <div key={campo.rotulo} className="border-b border-line px-4 py-3 last:border-b-0">
+                <dt className="text-xs font-medium text-muted">{campo.rotulo}</dt>
+                <dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">{campo.valor}</dd>
               </div>
             ))}
             {dados.campos.some((campo) => campo.valor === "—") ? (
-              <p className="px-4 py-3 text-xs text-slate-400">Sem informação: {dados.campos.filter((campo) => campo.valor === "—").map((campo) => campo.rotulo).join(", ")}.</p>
+              <p className="px-4 py-3 text-xs text-subtle">Sem informação: {dados.campos.filter((campo) => campo.valor === "—").map((campo) => campo.rotulo).join(", ")}.</p>
             ) : null}
           </Card>
         </>

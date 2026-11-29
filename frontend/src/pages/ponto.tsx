@@ -38,7 +38,7 @@ function ExcluirLinha({ caminho, nome, onErro }: { caminho: string; nome: string
   });
   if (!confirmando) {
     return (
-      <Button variant="ghost" className="px-2 py-1 text-slate-500 hover:text-red-700" aria-label={`Apagar ${nome}`} title="Apagar" onClick={() => { onErro(""); setConfirmando(true); }}>
+      <Button variant="lixeira" tamanho="icone" aria-label={`Apagar ${nome}`} title="Apagar" onClick={() => { onErro(""); setConfirmando(true); }}>
         <Trash2 size={16} />
       </Button>
     );
@@ -46,8 +46,8 @@ function ExcluirLinha({ caminho, nome, onErro }: { caminho: string; nome: string
   return (
     <span className="inline-flex items-center gap-1" role="group" aria-label={`Confirmar apagar ${nome}`}>
       <span className="text-xs font-semibold text-ink">Apagar?</span>
-      <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setConfirmando(false)} disabled={excluir.isPending}>Voltar</Button>
-      <Button variant="danger" className="px-2.5 py-1 text-xs" onClick={() => excluir.mutate()} disabled={excluir.isPending}>{excluir.isPending ? "Apagando…" : "Apagar"}</Button>
+      <Button variant="ghost" tamanho="sm" onClick={() => setConfirmando(false)} disabled={excluir.isPending}>Voltar</Button>
+      <Button variant="danger" tamanho="sm" onClick={() => excluir.mutate()} disabled={excluir.isPending}>{excluir.isPending ? "Apagando…" : "Apagar"}</Button>
     </span>
   );
 }
@@ -230,7 +230,7 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
   }, [pessoa?.de, pessoa?.ate, periodo.de, periodo.ate]);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <RouterLink to="/ponto/colaboradores" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-slate-500 hover:text-ink"><ArrowLeft size={16} /> Colaboradores</RouterLink>
+      <RouterLink to="/ponto/colaboradores" className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} /> Colaboradores</RouterLink>
       <CabecalhoPagina titulo={pessoa?.nome || "Relatório de ponto"} descricao={[pessoa?.cargo, pessoa?.bancoHoras ? "Com banco de horas" : null].filter(Boolean).join(" · ") || "Batidas, saldo do dia e banco de horas."} acoes={pessoa && !pessoa.semRegistro && pode("cadastro") ? (
         <div className="flex flex-wrap justify-end gap-2">
           {pessoa.desligado ? null : <RedefinirSenha id={id} nome={pessoa.nome || "o colaborador"} />}
@@ -244,7 +244,7 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
       </Janela>
       <Card className={pessoa?.semPermissaoVer ? "hidden" : "grid gap-3"}>
         {pessoa?.temAnterior && pessoa.inicioContrato ? (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted">
             Contrato atual desde <strong className="text-ink">{dataBr(pessoa.inicioContrato)}</strong>. Para ver o ponto de uma contratação anterior, escolha as datas e pesquise.
           </p>
         ) : null}
@@ -257,36 +257,36 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
       {pessoa && !pessoa.semRegistro && pessoa.periodo ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
-            <p className="text-xs font-semibold text-slate-500">Trabalhado no período</p>
-            <p className="text-xl font-extrabold tabular-nums text-ink">{horasMin(pessoa.periodo.feitos)}</p>
-            <p className="text-xs text-slate-500">de {horasMin(pessoa.periodo.previstos)} previstas</p>
+            <p className="text-xs font-semibold text-muted">Trabalhado no período</p>
+            <p className="text-xl font-bold tabular-nums text-ink">{horasMin(pessoa.periodo.feitos)}</p>
+            <p className="text-xs text-muted">de {horasMin(pessoa.periodo.previstos)} previstas</p>
           </Card>
           <Card>
-            <p className="text-xs font-semibold text-slate-500">Saldo do período</p>
+            <p className="text-xs font-semibold text-muted">Saldo do período</p>
             <p className="text-xl"><Saldo minutos={pessoa.periodo.saldo} /></p>
-            <p className="text-xs text-slate-500">{pessoa.de && pessoa.ate ? `${dataBr(pessoa.de)} a ${dataBr(pessoa.ate)}` : "Período escolhido"}</p>
+            <p className="text-xs text-muted">{pessoa.de && pessoa.ate ? `${dataBr(pessoa.de)} a ${dataBr(pessoa.ate)}` : "Período escolhido"}</p>
           </Card>
           <Card>
-            <p className="text-xs font-semibold text-slate-500">Saldo total</p>
+            <p className="text-xs font-semibold text-muted">Saldo total</p>
             <p className="text-xl"><Saldo minutos={pessoa.total?.saldo} /></p>
-            <p className="text-xs text-slate-500">{pessoa.inicioContrato ? `Desde ${dataBr(pessoa.inicioContrato)}, início do contrato` : "Desde o início do contrato"}</p>
+            <p className="text-xs text-muted">{pessoa.inicioContrato ? `Desde ${dataBr(pessoa.inicioContrato)}, início do contrato` : "Desde o início do contrato"}</p>
           </Card>
           <Card>
-            <p className="text-xs font-semibold text-slate-500">No período</p>
+            <p className="text-xs font-semibold text-muted">No período</p>
             <p className="text-sm text-ink">
               {pessoa.periodo.diasTrabalhados} {pessoa.periodo.diasTrabalhados === 1 ? "dia trabalhado" : "dias trabalhados"}
               {pessoa.periodo.faltas ? ` · ${pessoa.periodo.faltas} ${pessoa.periodo.faltas === 1 ? "falta" : "faltas"}` : ""}
               {pessoa.periodo.atestados ? ` · ${pessoa.periodo.atestados} ${pessoa.periodo.atestados === 1 ? "atestado" : "atestados"}` : ""}
             </p>
-            {pessoa.periodo.noturnos ? <p className="text-xs text-slate-500">{horasMin(pessoa.periodo.noturnos)} de trabalho noturno (22h às 5h, com a hora reduzida), para o adicional noturno.</p> : null}
-            {pessoa.periodo.incompletas ? <p className="text-xs font-semibold text-amber-700">{pessoa.periodo.incompletas} {pessoa.periodo.incompletas === 1 ? "batida incompleta" : "batidas incompletas"}: falta a saída</p> : null}
-            {pessoa.periodo.almocoPerto ? <p className="text-xs font-semibold text-rose-700">{pessoa.periodo.almocoPerto} {pessoa.periodo.almocoPerto === 1 ? "dia com almoço" : "dias com almoço"} a menos de 1 hora da entrada ou da saída</p> : null}
-            {pessoa.estagio && pessoa.periodo.saldo > 0 ? <p className="text-xs font-semibold text-amber-700">Estágio acima da jornada: a Lei do Estágio não permite hora extra.</p> : null}
+            {pessoa.periodo.noturnos ? <p className="text-xs text-muted">{horasMin(pessoa.periodo.noturnos)} de trabalho noturno (22h às 5h, com a hora reduzida), para o adicional noturno.</p> : null}
+            {pessoa.periodo.incompletas ? <p className="text-xs font-semibold text-warning">{pessoa.periodo.incompletas} {pessoa.periodo.incompletas === 1 ? "batida incompleta" : "batidas incompletas"}: falta a saída</p> : null}
+            {pessoa.periodo.almocoPerto ? <p className="text-xs font-semibold text-danger">{pessoa.periodo.almocoPerto} {pessoa.periodo.almocoPerto === 1 ? "dia com almoço" : "dias com almoço"} a menos de 1 hora da entrada ou da saída</p> : null}
+            {pessoa.estagio && pessoa.periodo.saldo > 0 ? <p className="text-xs font-semibold text-warning">Estágio acima da jornada: a Lei do Estágio não permite hora extra.</p> : null}
           </Card>
         </div>
       ) : null}
       {pessoa?.periodoAnterior ? (
-        <p className="text-sm text-slate-500">Contratação anterior, no mesmo período: {horasMin(pessoa.periodoAnterior.feitos)} trabalhadas, saldo <Saldo minutos={pessoa.periodoAnterior.saldo} /> (não entra no saldo atual).</p>
+        <p className="text-sm text-muted">Contratação anterior, no mesmo período: {horasMin(pessoa.periodoAnterior.feitos)} trabalhadas, saldo <Saldo minutos={pessoa.periodoAnterior.saldo} /> (não entra no saldo atual).</p>
       ) : null}
       {relatorio.isLoading ? <Skeleton className="h-72" /> : null}
       {relatorio.isError ? <Alerta>{relatorio.error instanceof ApiError ? relatorio.error.message : "Não foi possível carregar o relatório."}</Alerta> : null}
@@ -302,42 +302,42 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
               </thead>
               <tbody>
                 {dias.map((dia) => (
-                  <tr key={dia.data} className={dia.anterior ? "bg-slate-50/80" : undefined}>
+                  <tr key={dia.data} className={dia.anterior ? "bg-app" : undefined}>
                     <td className="whitespace-nowrap tabular-nums">
                       {dataBr(dia.data)}
                       {dia.anterior ? <span className="ml-2 align-middle"><Badge value="Desligado">Contrato anterior</Badge></span> : null}
                       {dia.ajustado ? <span className="ml-2 align-middle" title="Horário corrigido ou incluído por pedido aprovado. A marcação original do relógio continua guardada."><Badge value="pendente">Ajustado</Badge></span> : null}
                       {dia.alertaAlmoco ? <span className="ml-2 align-middle" title={dia.alertaAlmoco}><Badge value="almoco">Almoço perto {/entrada e da saída/.test(dia.alertaAlmoco) ? "das pontas" : /da entrada/.test(dia.alertaAlmoco) ? "da entrada" : "da saída"}</Badge></span> : null}
                     </td>
-                    <td className="text-slate-500">{dia.dia}</td>
-                    <td className={cn("tabular-nums", dia.situacao ? "font-semibold text-amber-700" : "")}>{dia.situacao || dia.entrada1 || "—"}</td>
-                    <td className="tabular-nums">{dia.saida1 || (dia.incompleta && dia.entrada1 ? <span className="font-semibold text-amber-700">Sem saída</span> : "—")}</td>
+                    <td className="text-muted">{dia.dia}</td>
+                    <td className={cn("tabular-nums", dia.situacao ? "font-semibold text-warning" : "")}>{dia.situacao || dia.entrada1 || "—"}</td>
+                    <td className="tabular-nums">{dia.saida1 || (dia.incompleta && dia.entrada1 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
                     <td className="tabular-nums">{dia.entrada2 || "—"}</td>
-                    <td className="tabular-nums">{dia.saida2 || (dia.incompleta && dia.entrada2 ? <span className="font-semibold text-amber-700">Sem saída</span> : "—")}</td>
+                    <td className="tabular-nums">{dia.saida2 || (dia.incompleta && dia.entrada2 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
                     {temMais ? (
                       <td className="tabular-nums">
                         {(dia.marcacoes ?? []).slice(2).map((marcacao, indice) => (
                           <span key={indice} className="mr-2 inline-block whitespace-nowrap">
-                            {marcacao.entrada}–{marcacao.saida || <span className="font-semibold text-amber-700">sem saída</span>}
+                            {marcacao.entrada}–{marcacao.saida || <span className="font-semibold text-warning">sem saída</span>}
                           </span>
                         ))}
                         {(dia.marcacoes?.length ?? 0) <= 2 ? "—" : null}
                       </td>
                     ) : null}
                     <td className="font-semibold tabular-nums">{dia.total}</td>
-                    {temNoturno ? <td className="tabular-nums text-slate-500">{dia.noturno || "—"}</td> : null}
-                    <td className="tabular-nums text-slate-500">{dia.carga}</td>
-                    <td className={cn("font-semibold tabular-nums", dia.saldoNegativo ? "text-rose-700" : dia.saldo !== "00:00:00" ? "text-emerald-700" : "text-slate-500")}>
+                    {temNoturno ? <td className="tabular-nums text-muted">{dia.noturno || "—"}</td> : null}
+                    <td className="tabular-nums text-muted">{dia.carga}</td>
+                    <td className={cn("font-semibold tabular-nums", dia.saldoNegativo ? "text-danger" : dia.saldo !== "00:00:00" ? "text-success" : "text-muted")}>
                       {dia.saldoNegativo ? "-" : dia.saldo !== "00:00:00" ? "+" : ""}{dia.saldo}
                     </td>
-                    {temBanco ? <td className={cn("tabular-nums", dia.bancoNegativo ? "text-rose-700" : "")}>{dia.banco || "—"}</td> : null}
+                    {temBanco ? <td className={cn("tabular-nums", dia.bancoNegativo ? "text-danger" : "")}>{dia.banco || "—"}</td> : null}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {!relatorio.isLoading && !relatorio.isError && dias.length === 0 ? <p className="px-4 py-6 text-sm text-slate-500">Nenhum dia neste período.</p> : null}
-          {temDiaAnterior ? <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">Os dias marcados são de uma contratação anterior: batidas e saldo daquela época, que não entram no saldo do contrato atual.</p> : null}
+          {!relatorio.isLoading && !relatorio.isError && dias.length === 0 ? <p className="px-4 py-6 text-sm text-muted">Nenhum dia neste período.</p> : null}
+          {temDiaAnterior ? <p className="border-t border-line px-4 py-3 text-xs text-muted">Os dias marcados são de uma contratação anterior: batidas e saldo daquela época, que não entram no saldo do contrato atual.</p> : null}
         </Card>
       ) : null}
     </div>
@@ -399,7 +399,7 @@ export function Formulario({ titulo, descricao, destino, voltar, campos, extra =
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       {aoFechar ? null : (
         <>
-          <RouterLink to={voltar} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-slate-500 hover:text-ink"><ArrowLeft size={16} /> Voltar</RouterLink>
+          <RouterLink to={voltar} className="inline-flex w-fit items-center gap-1 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} /> Voltar</RouterLink>
           <CabecalhoPagina titulo={titulo} descricao={descricao ?? "Os campos marcados como obrigatórios precisam ser preenchidos."} />
         </>
       )}
@@ -417,13 +417,13 @@ export function Formulario({ titulo, descricao, destino, voltar, campos, extra =
                 ) : (
                   <Input aria-label={rotulo} required={obrigatorio(chave, tipo)} type={tipo} autoComplete={tipo === "password" ? "new-password" : undefined} minLength={tipo === "password" ? 6 : undefined} value={valores[chave] ?? ""} onChange={(event) => { if (chave === "cpf") setReativar(false); setValores({ ...valores, [chave]: event.target.value }); }} />
                 )}
-                {ajudas[chave] ? <span className="text-xs text-slate-500">{ajudas[chave]}</span> : null}
+                {ajudas[chave] ? <span className="text-xs text-muted">{ajudas[chave]}</span> : null}
               </Field>
             ))}
           </div>
           {erro ? <Alerta>{erro}</Alerta> : null}
           {reativar ? (
-            <div className="grid gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alertdialog" aria-label="Pessoa desligada">
+            <div className="grid gap-3 rounded-[12px] bg-warning-bg px-4 py-3 text-sm text-warning" role="alertdialog" aria-label="Pessoa desligada">
               <p>
                 <strong>Esta pessoa já trabalhou aqui e está desligada.</strong> Quer reativar o ponto dela? Ela volta como se fosse
                 nova: começa sem saldo nem banco de horas, e as batidas antigas ficam só no histórico.
@@ -434,7 +434,7 @@ export function Formulario({ titulo, descricao, destino, voltar, campos, extra =
               </div>
             </div>
           ) : null}
-          <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
             <Button type="submit" disabled={salvar.isPending}>{salvar.isPending ? "Salvando…" : "Salvar"}</Button>
             <Button type="button" variant="secondary" onClick={cancelar}>Cancelar</Button>
           </div>

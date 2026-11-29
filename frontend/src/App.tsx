@@ -16,9 +16,9 @@ import { SolicitacoesPonto } from "./pages/solicitacoes-ponto";
 import { FeriadosPage } from "./pages/feriados";
 import { PermissoesColaborador, PermissoesPontoLista } from "./pages/permissoes-ponto";
 import { GestaoPonto } from "./pages/gestao-ponto";
-import { Alerta, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
-import { iniciais } from "./lib/formato";
-import { FundoLiquido } from "./components/fundo-liquido";
+import { Alerta, Avatar, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
+import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido } from "./components/fundo-liquido";
+import { DnaWorkLogo } from "./components/dna-work-logo";
 import { ApiError, api, usarGestaoDoPonto } from "./lib/api";
 
 type Empresa = { id: string; nome: string };
@@ -112,63 +112,86 @@ function Portal({ sessao }: { sessao: Sessao }) {
     window.scrollTo({ top: 0 });
   }, [pathname, search]);
 
+  useEffect(() => {
+    if (!aberto) return;
+    const tecla = (event: KeyboardEvent) => { if (event.key === "Escape") setAberto(false); };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [aberto]);
+
   const nav = (expandido: boolean, fechar: () => void) => (
-    <nav className="menu-sem-barra min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-2" aria-label="Menu da empresa">
-      <ul className="grid gap-1">
+    <nav className="menu-sem-barra mt-4 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1" aria-label="Menu da empresa">
+      <ul className="grid gap-1.5">
         <li>
           <ItemLink href="/dashboard" label="Início" icone={LayoutDashboard} ativo={pathname === "/dashboard"} expandido={expandido} onNavigate={fechar} />
         </li>
-        {menu.isLoading ? <li className="px-3 py-2 text-xs text-slate-500">{expandido ? "Carregando menu…" : ""}</li> : null}
-        {menu.isError && expandido ? <li className="px-3 py-2 text-xs text-rose-300">{menu.error instanceof ApiError ? menu.error.message : "Não foi possível carregar o menu."}</li> : null}
+        {menu.isLoading ? <li className="px-3 py-2 text-[13px] text-on-brand-muted">{expandido ? "Carregando menu…" : ""}</li> : null}
+        {menu.isError && expandido ? <li className="px-3 py-2 text-[13px] text-orange-300">{menu.error instanceof ApiError ? menu.error.message : "Não foi possível carregar o menu."}</li> : null}
         {itens.filter((item) => !(item.link && destinoDoLink(item.link) === "/dashboard")).map(simplificarMenu).map((item) => <Ramo key={item.id} item={item} ativo={link} expandido={expandido} onNavigate={fechar} />)}
       </ul>
     </nav>
   );
 
+  const rodape = (expandido: boolean, fechar: () => void) => (
+    <div className="mt-4 grid shrink-0 gap-1 border-t border-white/10 pt-3">
+      <ItemLink href="/senha" label="Alterar senha" icone={KeyRound} ativo={pathname === "/senha"} expandido={expandido} onNavigate={fechar} />
+      <Sair compacto={!expandido} />
+      <p className={`truncate px-3 pt-1 text-[12px] leading-4 text-on-brand-muted transition-opacity duration-300 ${expandido ? "opacity-100" : "opacity-0"}`} aria-hidden={!expandido}>{sessao.email}</p>
+    </div>
+  );
+
+  const corpoMenu = (expandido: boolean, fechar: () => void, gaveta: boolean) => (
+    <div className="on-brand relative flex h-full select-none flex-col bg-brand px-3.5 py-6 text-on-brand">
+      <div className="flex h-10 w-full shrink-0 items-center justify-between">
+        <Marca expandido={expandido} onNavigate={fechar} />
+        {gaveta ? <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] text-on-brand hover:bg-brand-raised" aria-label="Fechar menu" onClick={fechar}><X size={20} /></button> : null}
+      </div>
+      <div aria-hidden={!expandido} className={`w-full shrink-0 overflow-hidden transition-[max-height,opacity,margin-top] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${expandido ? "mt-5 max-h-24 opacity-100" : "pointer-events-none mt-0 max-h-0 opacity-0"}`}>
+        <EmpresaSelect empresas={sessao.empresas} atual={sessao.empresaId} />
+      </div>
+      {nav(expandido, fechar)}
+      {rodape(expandido, fechar)}
+    </div>
+  );
+
   return (
-    <div className="app-canvas flex min-h-dvh bg-[#f3f1f7]">
-      {/* Computador: barra estreita que abre por cima do conteúdo ao passar o mouse. */}
+    <div className="app-canvas flex min-h-dvh bg-app text-ink">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-[12px] focus:bg-primary focus:px-4 focus:py-2.5 focus:font-semibold focus:text-on-primary">Pular para o conteúdo</a>
+      {/* Computador: trilho estreito que abre por cima do conteúdo ao passar o mouse (ou com o foco do teclado). */}
       <div className="relative hidden w-[76px] shrink-0 lg:block">
         <aside
           onMouseEnter={() => setHover(true)}
           onMouseLeave={() => setHover(false)}
-          className={`fixed inset-y-0 left-0 z-40 flex flex-col overflow-x-hidden border-r border-white/10 bg-[#130d19] text-white transition-[width] duration-300 ease-out ${hover ? "w-72 shadow-2xl" : "w-[76px]"}`}
+          onFocus={() => setHover(true)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHover(false); }}
+          className={`fixed inset-y-0 left-0 z-40 overflow-hidden transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${hover ? "w-[272px] shadow-pop" : "w-[76px]"}`}
         >
-          <Marca expandido={hover} />
-          {hover ? <div className="px-3 pb-2"><EmpresaSelect empresas={sessao.empresas} atual={sessao.empresaId} /></div> : null}
-          {nav(hover, () => setHover(false))}
-          <div className="border-t border-white/10 p-2">
-            <ItemLink href="/senha" label="Alterar senha" icone={KeyRound} ativo={pathname === "/senha"} expandido={hover} onNavigate={() => setHover(false)} />
-            <Sair compacto={!hover} />
-            {hover ? <p className="truncate px-3 pt-1 text-xs text-slate-500">{sessao.email}</p> : null}
-          </div>
+          {corpoMenu(hover, () => setHover(false), false)}
         </aside>
       </div>
 
       {/* Celular e tablet: gaveta. */}
-      {aberto ? <button aria-label="Fechar menu" className="fixed inset-0 z-40 bg-[#130d19]/50 lg:hidden" onClick={() => setAberto(false)} /> : null}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] flex-col border-r border-white/10 bg-[#130d19] pb-[env(safe-area-inset-bottom)] text-white lg:hidden ${aberto ? "flex" : "hidden"}`}>
-        <div className="flex items-center justify-between pr-3">
-          <Marca expandido />
-          <button className="grid h-9 w-9 place-items-center rounded-lg text-slate-300 hover:bg-white/10" aria-label="Fechar menu" onClick={() => setAberto(false)}><X size={18} /></button>
+      {aberto ? (
+        <div className="fixed inset-0 z-50 flex bg-[var(--overlay)] lg:hidden" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAberto(false); }}>
+          <aside aria-label="Menu de navegação" className="h-full w-[288px] max-w-[85vw] overflow-y-auto pb-[env(safe-area-inset-bottom)] shadow-pop">
+            {corpoMenu(true, () => setAberto(false), true)}
+          </aside>
         </div>
-        <div className="px-3 pb-2"><EmpresaSelect empresas={sessao.empresas} atual={sessao.empresaId} /></div>
-        {nav(true, () => setAberto(false))}
-        <div className="border-t border-white/10 p-2">
-          <ItemLink href="/senha" label="Alterar senha" icone={KeyRound} ativo={pathname === "/senha"} expandido onNavigate={() => setAberto(false)} />
-          <Sair />
-          <p className="truncate px-3 pt-1 text-xs text-slate-500">{sessao.email}</p>
-        </div>
-      </aside>
+      ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-3 border-b border-slate-200/80 bg-white/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:px-6">
-          <button className="grid h-9 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}><Menu size={18} /></button>
-          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{tituloDaRota(pathname, atual?.label)}</p>
-          <p className="hidden max-w-[40%] truncate text-sm text-slate-500 md:block">{empresa}</p>
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-violet-100 text-xs font-bold text-violet-800" title={sessao.nome}>{iniciais(sessao.nome)}</span>
+        <header className="sticky top-0 z-30 flex min-h-16 items-center gap-3 border-b border-line bg-surface px-4 pt-[env(safe-area-inset-top)] sm:px-8">
+          <button className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border border-line text-ink hover:border-[var(--hover-border)] hover:bg-hover lg:hidden" aria-label="Abrir menu" onClick={() => setAberto(true)}><Menu size={20} /></button>
+          <p className="min-w-0 flex-1 truncate font-display text-[18px] font-medium leading-6 text-ink">{tituloDaRota(pathname, atual?.label)}</p>
+          <div className="flex min-w-0 shrink-0 items-center gap-2.5" title={sessao.nome}>
+            <Avatar nome={sessao.nome} tom="azul" tamanho="sm" />
+            <div className="hidden min-w-0 leading-tight sm:block">
+              <p className="max-w-[220px] truncate text-[14px] font-semibold leading-[18px] text-ink">{sessao.nome}</p>
+              <p className="max-w-[220px] truncate text-[12px] leading-4 text-muted">{empresa}</p>
+            </div>
+          </div>
         </header>
-        <main ref={main} className="mx-auto w-full max-w-6xl flex-1 overflow-x-hidden px-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-5 md:px-6 md:pt-6">
+        <main id="conteudo" tabIndex={-1} ref={main} className="mx-auto w-full max-w-[1264px] flex-1 overflow-x-hidden px-4 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-5 focus:outline-none sm:px-6 sm:pt-6 lg:px-8 lg:pt-8">
           <div key={pathname} className="motion-pop min-w-0">
           {pathname === "/dashboard" ? <Inicio acessos={acessosLiberados(itens)} nome={sessao.nome} abrirVaga={abrirVaga} /> : null}
           {pathname === "/colaboradores" ? <Consulta titulo="Colaboradores" descricao="Quem trabalha ou já trabalhou na empresa pela DNA Work. Clique no nome para ver a ficha." caminho="/api/v1/empresa/colaboradores" filtroStatus singular="colaborador" plural="colaboradores" acoes={temLink(itens, "cadastrar-colaborador.php") ? <Link to="/colaboradores/novo" className={botao("primary", "botao")}><Plus size={16} /> Cadastrar colaborador</Link> : null} linkNome={(linha) => linha.id_candidato ? `/colaboradores/${linha.id_candidato}` : null} colunas={[{ chave: "nome", titulo: "Colaborador" }, { chave: "datainicio", titulo: "Contratação" }, { chave: "departamento", titulo: "Departamento" }, { chave: "cargo", titulo: "Cargo" }, { chave: "modalidade", titulo: "Modalidade" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
@@ -215,25 +238,35 @@ function Portal({ sessao }: { sessao: Sessao }) {
   );
 }
 
-function Marca({ expandido }: { expandido: boolean }) {
+function Marca({ expandido, onNavigate }: { expandido: boolean; onNavigate?: () => void }) {
   return (
-    <Link to="/dashboard" className={`flex items-center py-5 ${expandido ? "gap-3 px-4" : "justify-center px-2"}`} title="Início">
-      <img src="/logo-mono.png" alt="DNA Work" className={`shrink-0 object-contain ${expandido ? "h-9 w-16" : "h-8 w-12"}`} />
-      <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${expandido ? "w-auto opacity-100" : "w-0 opacity-0"}`}>
-        <span className="block text-sm font-extrabold tracking-wide text-white">DNAWORK</span>
-        <span className="block text-xs text-slate-400">Portal da empresa</span>
+    <Link to="/dashboard" onClick={onNavigate} aria-label="DNA Work, página inicial" className="inline-flex min-w-0 items-center">
+      <span className="flex w-12 shrink-0 items-center justify-center"><DnaWorkLogo altura={20} comNome={false} /></span>
+      <span className={`overflow-hidden whitespace-nowrap font-display text-[20px] font-bold leading-none tracking-tight text-primary transition-[opacity,max-width,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${expandido ? "ml-1 max-w-[160px] opacity-100" : "ml-0 max-w-0 opacity-0"}`}>
+        DNA Work
       </span>
     </Link>
   );
 }
 
+const rotuloMenu = (expandido: boolean) =>
+  `min-w-0 flex-1 truncate whitespace-nowrap pr-3 text-left transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${expandido ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-2 opacity-0"}`;
+
 function ItemLink({ href, label, icone: Icone, ativo, expandido, onNavigate, nivel = 0 }: { href: string; label: string; icone: LucideIcon; ativo: boolean; expandido: boolean; onNavigate: () => void; nivel?: number }) {
+  if (nivel > 0) {
+    return (
+      <Link to={href} onClick={onNavigate} title={label} aria-current={ativo ? "page" : undefined}
+        className={`flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] leading-5 transition-colors duration-200 ${ativo ? "bg-brand-raised font-semibold text-on-brand" : "font-medium text-on-brand-muted hover:bg-white/[0.08] hover:text-on-brand"}`}>
+        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${ativo ? "bg-primary" : "bg-on-brand-muted/60"}`} />
+        <span className="min-w-0 truncate">{label}</span>
+      </Link>
+    );
+  }
   return (
-    <Link to={href} onClick={onNavigate} title={label} aria-current={ativo ? "page" : undefined}
-      className={`relative flex h-10 items-center gap-3 rounded-lg px-2.5 text-[13px] font-semibold transition duration-150 ${ativo ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/[0.07] hover:text-white"}`}>
-      {ativo && nivel === 0 ? <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-violet-400" /> : null}
-      {nivel <= 1 ? <Icone size={18} className={`shrink-0 ${ativo ? "text-violet-300" : ""}`} /> : <span className={`ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${ativo ? "bg-violet-300" : "bg-slate-500"}`} />}
-      <span className={`min-w-0 overflow-hidden whitespace-nowrap transition-all duration-300 ${expandido ? "max-w-56 opacity-100" : "max-w-0 opacity-0"}`}>{label}</span>
+    <Link to={href} onClick={onNavigate} title={expandido ? undefined : label} aria-label={expandido ? undefined : label} aria-current={ativo ? "page" : undefined}
+      className={`relative flex h-12 w-full shrink-0 items-center rounded-[12px] transition-colors duration-200 ${ativo ? "bg-brand-raised text-on-brand" : "text-on-brand-muted hover:bg-white/[0.08] hover:text-on-brand"}`}>
+      <span className={`grid h-12 w-12 shrink-0 place-items-center ${ativo ? "text-primary" : ""}`}><Icone size={20} /></span>
+      <span className={`${rotuloMenu(expandido)} text-[15px] font-medium leading-[22px]`}>{label}</span>
     </Link>
   );
 }
@@ -257,14 +290,14 @@ function Ramo({ item, ativo, expandido, onNavigate, nivel = 0 }: { item: ItemMen
   const temAtivo = marcadoEm(item);
   return (
     <li className="grid gap-1">
-      <button type="button" aria-expanded={open && expandido} title={item.label} onClick={() => setOpen((value) => !value)}
-        className={`flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-[13px] font-semibold transition duration-150 hover:bg-white/[0.07] hover:text-white ${temAtivo ? "text-white" : "text-slate-300"}`}>
-        <Icon size={18} className={`shrink-0 ${temAtivo ? "text-violet-300" : ""}`} />
-        <span className={`min-w-0 overflow-hidden whitespace-nowrap text-left transition-all duration-300 ${expandido ? "max-w-56 opacity-100" : "max-w-0 opacity-0"}`}>{item.label}</span>
-        <ChevronDown size={16} className={`ml-auto shrink-0 transition duration-200 ${expandido ? "" : "w-0 opacity-0"} ${open ? "" : "-rotate-90"}`} />
+      <button type="button" aria-expanded={open && expandido} title={expandido ? undefined : item.label} aria-label={expandido ? undefined : item.label} onClick={() => setOpen((value) => !value)}
+        className={`flex h-12 w-full items-center rounded-[12px] transition-colors duration-200 hover:bg-white/[0.08] hover:text-on-brand ${temAtivo ? "text-on-brand" : "text-on-brand-muted"}`}>
+        <span className={`grid h-12 w-12 shrink-0 place-items-center ${temAtivo ? "text-primary" : ""}`}><Icon size={20} /></span>
+        <span className={`${rotuloMenu(expandido)} text-[15px] font-medium leading-[22px]`}>{item.label}</span>
+        <ChevronDown size={16} className={`mr-3 shrink-0 transition duration-200 ${expandido ? "opacity-100" : "w-0 opacity-0"} ${open ? "" : "-rotate-90"}`} />
       </button>
       {open && expandido ? (
-        <ul className="nav-sub grid gap-0.5 pl-5">
+        <ul className="nav-sub ml-6 grid gap-0.5 border-l border-white/10 pl-2.5">
           {item.children.map((filho) => <Ramo key={filho.id} item={filho} ativo={ativo} expandido={expandido} onNavigate={onNavigate} nivel={nivel + 1} />)}
         </ul>
       ) : null}
@@ -338,14 +371,23 @@ function EmpresaSelect({ empresas, atual }: { empresas: Empresa[]; atual: string
       navigate("/dashboard");
     },
   });
+  const nomeAtual = empresas.find((empresa) => empresa.id === atual)?.nome ?? empresas[0]?.nome;
   if (empresas.length < 2) {
-    const nome = empresas.find((empresa) => empresa.id === atual)?.nome ?? empresas[0]?.nome;
-    return nome ? <p className="truncate rounded-lg bg-white/5 px-3 py-2 text-xs font-semibold text-slate-300" title={nome}>{nome}</p> : null;
+    return nomeAtual ? (
+      <div className="flex h-[62px] flex-col justify-center rounded-[12px] border border-white/10 bg-brand-raised px-3.5">
+        <span className="text-[12px] leading-4 text-on-brand-muted">Empresa</span>
+        <span className="mt-0.5 truncate text-[15px] font-semibold leading-[22px] text-on-brand" title={nomeAtual}>{nomeAtual}</span>
+      </div>
+    ) : null;
   }
   return (
-    <select className="h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200 outline-none [color-scheme:dark] focus:ring-2 focus:ring-violet-400/40" value={atual} onChange={(event) => trocar.mutate(event.target.value)} aria-label="Empresa" disabled={trocar.isPending}>
-      {empresas.map((empresa) => <option key={empresa.id} value={empresa.id} className="bg-[#1c1524]">{empresa.nome}</option>)}
-    </select>
+    <label className="relative flex h-[62px] flex-col justify-center rounded-[12px] border border-white/10 bg-brand-raised px-3.5 focus-within:border-potential">
+      <span className="text-[12px] leading-4 text-on-brand-muted">Empresa · trocar</span>
+      <select className="mt-0.5 w-full cursor-pointer appearance-none truncate bg-transparent pr-6 text-[15px] font-semibold leading-[22px] text-on-brand outline-none [color-scheme:dark]" value={atual} onChange={(event) => trocar.mutate(event.target.value)} aria-label="Empresa" disabled={trocar.isPending}>
+        {empresas.map((empresa) => <option key={empresa.id} value={empresa.id} className="bg-brand text-on-brand">{empresa.nome}</option>)}
+      </select>
+      <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute bottom-3.5 right-3 text-on-brand-muted" />
+    </label>
   );
 }
 
@@ -366,50 +408,44 @@ function LoginPage() {
   });
   useEffect(() => {
     if (!entrou) return;
-    const timer = window.setTimeout(() => navigate("/dashboard"), 8000);
+    // Mesmo tempo do vídeo antigo de confirmação (~2 s); depois segue para o painel.
+    const timer = window.setTimeout(() => navigate("/dashboard"), 2100);
     return () => window.clearTimeout(timer);
   }, [entrou, navigate]);
   if (entrou) {
     return (
       <FundoLiquido>
-        <div className="grid w-full max-w-xs justify-items-center rounded-[2rem] bg-white px-6 py-8 text-center shadow-2xl" role="status">
-          <video
-            className="h-40 w-40 rounded-2xl object-contain sm:h-44 sm:w-44"
-            src="/login-sucesso.webm"
-            autoPlay
-            muted
-            playsInline
-            aria-label={`Login realizado, ${entrou}`}
-            onEnded={() => navigate("/dashboard")}
-          />
-          <p className="mt-4 text-lg font-extrabold text-[#1c1524]">Login realizado</p>
-          <p className="text-sm text-[#6f6578]">{entrou}</p>
-        </div>
-        </FundoLiquido>
+        <ConfirmacaoAcesso titulo="Login realizado" texto={entrou} />
+      </FundoLiquido>
     );
   }
   return (
     <FundoLiquido>
-      <form className="relative w-full max-w-md rounded-[2rem] bg-white px-5 pb-8 pt-16 shadow-[0_24px_50px_rgb(49_10_80_/_18%)] sm:px-8" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
-        <span className="absolute left-1/2 top-0 z-10 flex h-24 w-32 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl bg-white px-3 shadow-[0_14px_28px_rgb(49_10_80_/_18%)]">
-          <img src="/logo-mono.png" alt="DNA Work" className="h-12 w-full object-contain" />
-        </span>
-        <label className="relative block">
-          <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
-          <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="text" autoComplete="username" required placeholder="E-mail" aria-label="E-mail" value={email} onChange={(event) => setEmail(event.target.value)} />
-        </label>
-        <label className="relative mt-4 block">
-          <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-500" />
-          <input className="h-12 w-full rounded-full bg-[#eceff3] pl-11 pr-4 text-sm outline-none focus:ring-4 focus:ring-[#7c3aed]/20" type="password" autoComplete="current-password" required placeholder="Senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
-        </label>
-        {erro ? <p className="mt-3 text-sm text-rose-600" role="alert">{erro}</p> : null}
-        <button className="mt-6 h-12 w-full rounded-full bg-[#7c3aed] text-sm font-bold tracking-wide text-white transition duration-200 hover:bg-[#6d28d9] active:scale-[0.98] disabled:opacity-60" disabled={login.isPending}>
-          {login.isPending ? "ENTRANDO…" : "ENTRAR"}
-        </button>
-        <Link to="/cadastro" className="mt-4 block text-center text-sm font-semibold text-[#5b21b6]">Cadastrar minha empresa</Link>
-        <Link to="/ponto/login" className="mt-2 block text-center text-sm font-semibold text-[#5b21b6]">Sou colaborador e quero bater ponto</Link>
-      </form>
-      </FundoLiquido>
+      <CartaoAcesso titulo="Portal da empresa" subtitulo="Acompanhe vagas, colaboradores, ponto e faturas com a DNA Work.">
+        <form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); login.mutate(); }}>
+          <Field label="E-mail">
+            <span className="relative block">
+              <User size={18} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+              <Input className="pl-10" type="text" autoComplete="username" required placeholder="seuemail@empresa.com.br" aria-label="E-mail" value={email} onChange={(event) => setEmail(event.target.value)} />
+            </span>
+          </Field>
+          <Field label="Senha">
+            <span className="relative block">
+              <Lock size={18} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+              <Input className="pl-10" type="password" autoComplete="current-password" required placeholder="Sua senha" aria-label="Senha" value={password} onChange={(event) => setPassword(event.target.value)} />
+            </span>
+          </Field>
+          {erro ? <Alerta>{erro}</Alerta> : null}
+          <Button type="submit" tamanho="lg" className="mt-1 w-full" disabled={login.isPending}>
+            {login.isPending ? <><span className="dna-spinner h-4 w-4 rounded-full border-2 border-current border-t-transparent" aria-hidden="true" /> Entrando…</> : "Entrar"}
+          </Button>
+        </form>
+        <div className="mt-6 grid gap-2 border-t border-line pt-5 text-center text-[14px]">
+          <Link to="/cadastro" className="font-medium text-link hover:underline">Cadastrar minha empresa</Link>
+          <Link to="/ponto/login" className="font-medium text-link hover:underline">Sou colaborador e quero bater ponto</Link>
+        </div>
+      </CartaoAcesso>
+    </FundoLiquido>
   );
 }
 
@@ -427,10 +463,7 @@ function SenhaPage() {
   });
   return (
     <TelaCentral>
-      <Card className="w-full max-w-md p-6 sm:p-8">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-50 text-violet-700"><Lock size={20} /></span>
-        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink">Crie uma senha nova</h1>
-        <p className="mt-1 text-sm text-slate-500">É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.</p>
+      <CartaoAcesso titulo="Crie uma senha nova" subtitulo="É o primeiro acesso ou a senha foi redefinida. Use pelo menos 6 caracteres.">
         <form className="mt-6 grid gap-4" onSubmit={(event) => {
           event.preventDefault();
           if (password !== confirma) { setErro("As senhas não conferem."); return; }
@@ -440,9 +473,9 @@ function SenhaPage() {
           <Field label="Nova senha"><Input type="password" autoComplete="new-password" minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
           <Field label="Repita a senha"><Input type="password" autoComplete="new-password" minLength={6} required value={confirma} onChange={(event) => setConfirma(event.target.value)} /></Field>
           {erro ? <Alerta>{erro}</Alerta> : null}
-          <Button type="submit" className="h-11" disabled={salvar.isPending}>{salvar.isPending ? "Salvando…" : "Salvar senha"}</Button>
+          <Button type="submit" tamanho="lg" className="w-full" disabled={salvar.isPending}>{salvar.isPending ? "Salvando…" : "Salvar senha"}</Button>
         </form>
-      </Card>
+      </CartaoAcesso>
     </TelaCentral>
   );
 }
@@ -458,9 +491,9 @@ function Sair({ compacto = false }: { compacto?: boolean }) {
     },
   });
   return (
-    <button className="flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-[13px] font-semibold text-slate-300 transition duration-150 hover:bg-white/[0.07] hover:text-white" onClick={() => sair.mutate()} title="Sair">
-      <LogOut size={18} className="shrink-0" />
-      <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 ${compacto ? "max-w-0 opacity-0" : "max-w-24 opacity-100"}`}>Sair</span>
+    <button type="button" className="flex h-12 w-full items-center rounded-[12px] text-on-brand-muted transition-colors duration-200 hover:bg-white/[0.08] hover:text-on-brand" onClick={() => sair.mutate()} title={compacto ? "Sair" : undefined} aria-label={compacto ? "Sair" : undefined}>
+      <span className="grid h-12 w-12 shrink-0 place-items-center"><LogOut size={20} /></span>
+      <span className={`${rotuloMenu(!compacto)} text-[15px] font-medium leading-[22px]`}>Sair</span>
     </button>
   );
 }
@@ -475,18 +508,7 @@ function Painel({ titulo, texto }: { titulo: string; texto: string }) {
 }
 
 function TelaCentral({ children }: { children: ReactNode }) {
-  return <FundoRoxo>{children}</FundoRoxo>;
-}
-
-function FundoRoxo({ children, className = "", papel }: { children: ReactNode; className?: string; papel?: "status" }) {
-  return (
-    <div className={`login-fundo ${className}`} role={papel}>
-      <span className="login-orb login-orb-a" aria-hidden="true" />
-      <span className="login-orb login-orb-b" aria-hidden="true" />
-      <span className="login-orb login-orb-c" aria-hidden="true" />
-      <div className="login-fundo-conteudo">{children}</div>
-    </div>
-  );
+  return <FundoLiquido><div className="text-[15px] font-medium text-on-brand">{children}</div></FundoLiquido>;
 }
 
 function EmpresaDados() {
@@ -505,8 +527,8 @@ function EmpresaDados() {
         <Card className="p-0">
           <dl className="grid sm:grid-cols-2 lg:grid-cols-3">
             {campos.map(([rotulo, valor]) => (
-              <div key={rotulo} className="border-b border-slate-100 px-4 py-3">
-                <dt className="text-xs font-medium text-slate-500">{rotulo}</dt>
+              <div key={rotulo} className="border-b border-line px-4 py-3">
+                <dt className="text-xs font-medium text-muted">{rotulo}</dt>
                 <dd className="mt-0.5 truncate text-sm font-semibold text-ink">{valor || "—"}</dd>
               </div>
             ))}
@@ -518,13 +540,13 @@ function EmpresaDados() {
           <h2 className="text-base font-bold text-ink">Filiais</h2>
           {empresa.filiais.length ? (
             <Card className="p-0">
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-line">
                 {empresa.filiais.map((filial) => (
                   <li key={`${filial.nome}-${filial.cnpj}`} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600"><Building2 size={16} /></span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-sunken text-muted"><Building2 size={16} /></span>
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-ink">{filial.nome}</p>
-                      <p className="text-xs text-slate-500">{[filial.cnpj, filial.cidade].filter(Boolean).join(" · ") || "Sem CNPJ e cidade"}</p>
+                      <p className="text-xs text-muted">{[filial.cnpj, filial.cidade].filter(Boolean).join(" · ") || "Sem CNPJ e cidade"}</p>
                     </div>
                   </li>
                 ))}

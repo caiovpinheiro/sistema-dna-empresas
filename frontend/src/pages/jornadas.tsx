@@ -158,8 +158,8 @@ function LinhaJornada({ jornada, onEditar }: { jornada: Jornada; onEditar: () =>
             {jornada.modalidade ? <Badge value={nomeModalidade(jornada.modalidade)}>{nomeModalidade(jornada.modalidade)}</Badge> : <Badge value="pendente">Sem modalidade</Badge>}
             {jornada.completa ? null : <Badge value="pendente">Sem horário em algum dia</Badge>}
           </div>
-          <p className="text-sm tabular-nums text-slate-600">{jornada.resumo || "Nenhum dia de trabalho"}</p>
-          <p className="text-xs text-slate-500">
+          <p className="text-sm tabular-nums text-muted">{jornada.resumo || "Nenhum dia de trabalho"}</p>
+          <p className="text-xs text-muted">
             {jornada.colaboradores === 1 ? "1 colaborador" : `${jornada.colaboradores} colaboradores`}
           </p>
         </div>
@@ -173,7 +173,7 @@ function LinhaJornada({ jornada, onEditar }: { jornada: Jornada; onEditar: () =>
           ) : (
             <>
               <Button variant="secondary" onClick={onEditar}><Pencil size={15} /> {jornada.completa && jornada.modalidade ? "Editar" : "Completar"}</Button>
-              <Button variant="ghost" className="text-slate-500 hover:text-red-700" aria-label={`Apagar ${jornada.nome}`} onClick={() => { excluir.reset(); setConfirmando(true); }}><Trash2 size={16} /></Button>
+              <Button variant="lixeira" tamanho="icone" aria-label={`Apagar ${jornada.nome}`} onClick={() => { excluir.reset(); setConfirmando(true); }}><Trash2 size={16} /></Button>
             </>
           )}
         </div>
@@ -229,7 +229,7 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
       setCampos(error instanceof ApiError ? error.campos ?? {} : {});
     },
   });
-  const comErro = (chave: string) => (campos[chave] ? "border-rose-400 ring-2 ring-rose-200" : "");
+  const comErro = (chave: string) => (campos[chave] ? "border-danger ring-2 ring-danger/30" : "");
   return (
     <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); setCampos({}); salvar.mutate(); }}>
       <Card className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] md:p-5">
@@ -243,34 +243,34 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
           </Select>
         </Field>
         {/* A tolerância é a da lei, igual para todos, por isso não se escolhe. Vale também para estágio. */}
-        <p className="text-xs leading-5 text-slate-500 sm:col-span-2">
-          <strong className="font-semibold text-slate-600">Tolerância da lei:</strong> se a pessoa bater até 5 minutos antes ou depois do horário em cada
+        <p className="text-xs leading-5 text-muted sm:col-span-2">
+          <strong className="font-semibold text-muted">Tolerância da lei:</strong> se a pessoa bater até 5 minutos antes ou depois do horário em cada
           marcação, somando no máximo 10 minutos no dia, o dia não conta hora a menos nem hora extra. O ponto guarda o horário real
           que ela bateu. Passou disso, conta a diferença inteira (CLT, art. 58, §1º).
         </p>
       </Card>
       <Card className="grid gap-3 p-0">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-5">
-          <h3 className="text-sm font-extrabold text-ink">Dias e horários</h3>
-          <Button type="button" variant="ghost" className="text-violet-700" onClick={copiarParaTodos} disabled={!primeiroDia}>
+          <h3 className="text-sm font-bold text-ink">Dias e horários</h3>
+          <Button type="button" variant="ghost" onClick={copiarParaTodos} disabled={!primeiroDia}>
             <CopyCheck size={16} /> Usar o horário do primeiro dia em todos
           </Button>
         </div>
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-line">
           {DIAS.map(([chave, rotulo]) => {
             const dia = dias[chave];
             return (
-              <li key={chave} className={cn("grid gap-3 px-4 py-3 md:grid-cols-[9rem_minmax(0,1fr)] md:items-center md:px-5", dia.trabalha ? "" : "bg-slate-50/70")}>
+              <li key={chave} className={cn("grid gap-3 px-4 py-3 md:grid-cols-[9rem_minmax(0,1fr)] md:items-center md:px-5", dia.trabalha ? "" : "bg-app")}>
                 <label className="flex items-center gap-2.5 text-sm font-semibold text-ink">
-                  <input type="checkbox" className="h-4 w-4 accent-violet-700" checked={dia.trabalha} onChange={(event) => mudar(chave, { trabalha: event.target.checked })} />
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.trabalha} onChange={(event) => mudar(chave, { trabalha: event.target.checked })} />
                   {rotulo}
                 </label>
                 {dia.trabalha ? (
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))_auto_7rem_repeat(2,minmax(0,1fr))] sm:items-end">
                     <Field label="Entrada"><Input type="time" aria-label={`Entrada de ${rotulo}`} className={comErro(`${chave}_entrada`)} value={dia.entrada} onChange={(event) => mudar(chave, { entrada: event.target.value })} /></Field>
                     <Field label="Saída"><Input type="time" aria-label={`Saída de ${rotulo}`} className={comErro(`${chave}_saida`)} value={dia.saida} onChange={(event) => mudar(chave, { saida: event.target.value })} /></Field>
-                    <label className="col-span-2 flex h-10 items-center gap-2 whitespace-nowrap text-sm text-slate-700 sm:col-span-1">
-                      <input type="checkbox" className="h-4 w-4 accent-violet-700" checked={dia.pausa} onChange={(event) => mudar(chave, { pausa: event.target.checked })} />
+                    <label className="col-span-2 flex h-10 items-center gap-2 whitespace-nowrap text-sm text-ink sm:col-span-1">
+                      <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.pausa} onChange={(event) => mudar(chave, { pausa: event.target.checked })} />
                       Pausa para refeição
                     </label>
                     {dia.pausa ? (
@@ -292,26 +292,26 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
                       </>
                     ) : null}
                   </div>
-                ) : <p className="text-sm text-slate-500">Folga</p>}
+                ) : <p className="text-sm text-muted">Folga</p>}
               </li>
             );
           })}
         </ul>
       </Card>
       {modalidade && lei.semana ? (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted">
           Total na semana: <strong className="tabular-nums text-ink">{horas(lei.semana)}</strong>
           {modalidade === "1" ? " (estágio: até 30h)" : " (CLT: até 44h)"}
         </p>
       ) : null}
       {lei.erros.length ? (
-        <div className="grid gap-1 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">
+        <div className="grid gap-1 rounded-[12px] bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">
           <strong>A lei não permite assim:</strong>
           <ul className="list-disc pl-5">{lei.erros.map((texto) => <li key={texto}>{texto}</li>)}</ul>
         </div>
       ) : null}
       {lei.avisos.length ? (
-        <div className="grid gap-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+        <div className="grid gap-1 rounded-[12px] bg-warning-bg px-3 py-2 text-sm text-warning" role="status">
           <strong>Atenção:</strong>
           <ul className="list-disc pl-5">{lei.avisos.map((texto) => <li key={texto}>{texto}</li>)}</ul>
         </div>
