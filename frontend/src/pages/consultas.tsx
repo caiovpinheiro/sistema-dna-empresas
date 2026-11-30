@@ -273,7 +273,7 @@ export function Faturas() {
   const [situacao, setSituacao] = useState<"aberta" | "paga" | "todas">("aberta");
   const lista = useQuery({
     queryKey: ["faturas-empresa", situacao],
-    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null }>>(`/api/v1/empresa/faturas?situacao=${situacao}`),
+    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean }>>(`/api/v1/empresa/faturas?situacao=${situacao}`),
   });
   const linhas = lista.data?.data ?? [];
   return (
@@ -295,6 +295,7 @@ export function Faturas() {
                 </div>
                 <p className="text-base font-bold tabular-nums text-ink">{linha.valor ? dinheiro(linha.valor) : "—"}</p>
                 <Badge value={linha.situacao}>{linha.situacao}</Badge>
+                {linha.relatorio ? <Link to={`/faturas/${linha.id}`} className={botao("secondary", "botao", "sm")}>Relatório</Link> : null}
                 {linha.situacao === "Aberta" && linha.link ? (
                   <a className={botao("primary", "botao h-9")} href={linha.link} target="_blank" rel="noreferrer">Pagar <ExternalLink size={14} /></a>
                 ) : null}
@@ -307,6 +308,60 @@ export function Faturas() {
   );
 }
 
+type TabelaFicha = { titulo: string; colunas: string[]; linhas: string[][]; total: string };
+
+function celulaCsv(valor: string) {
+  const texto = valor.replaceAll("\"", "\"\"");
+  return /[;"\r\n]/.test(texto) ? `"${texto}"` : texto;
+}
+
+function baixarTabela(nome: string, tabela: TabelaFicha) {
+  const conteudo = [tabela.colunas, ...tabela.linhas, [...Array(tabela.colunas.length - 1).fill(""), tabela.total]].map((linha) => linha.map(celulaCsv).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + conteudo], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${nome}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function TabelaDaFicha({ tabela, nome }: { tabela: TabelaFicha; nome: string }) {
+  return (
+    <Card className="p-0">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <h2 className="text-sm font-bold text-ink">{tabela.titulo}</h2>
+        <button type="button" className={botao("secondary", "botao", "sm")} onClick={() => baixarTabela(nome, tabela)}>Baixar CSV</button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-line text-xs text-muted">
+              {tabela.colunas.map((coluna, indice) => <th key={coluna} className={`px-4 py-2 font-medium ${indice === tabela.colunas.length - 1 ? "text-right" : ""}`}>{coluna}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {tabela.linhas.map((linha, indice) => (
+              <tr key={indice} className="border-b border-line last:border-b-0">
+                {linha.map((celula, posicao) => {
+                  const ultima = posicao === linha.length - 1;
+                  const data = tabela.colunas[posicao] === "Início";
+                  return <td key={posicao} className={`px-4 py-2 ${ultima ? "text-right font-semibold tabular-nums text-ink" : "text-ink"}`}>{data ? dataBr(celula) : celula || "—"}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line bg-orange-50/40">
+              <td colSpan={tabela.colunas.length - 1} className="px-4 py-2 text-right text-xs font-semibold text-muted">Total da cobrança</td>
+              <td className="px-4 py-2 text-right font-bold tabular-nums text-ink">{tabela.total}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
   caminho: string;
   voltar: string;
@@ -314,7 +369,7 @@ export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
   /** Botões no cabeçalho da ficha, a partir da situação do registro (ex.: cancelar vaga aberta). */
   acao?: (situacao: string | undefined) => ReactNode;
 }) {
-  const ficha = useQuery({ queryKey: [caminho], queryFn: () => api<{ titulo: string; subtitulo: string; campos: Array<{ rotulo: string; valor: string }> }>(caminho) });
+  const ficha = useQuery({ queryKey: [caminho], queryFn: () => api<{ titulo: string; subtitulo: string; campos: Array<{ rotulo: string; valor: string }>; tabela?: TabelaFicha }>(caminho) });
   const navigate = useNavigate();
   const bruto = ficha.data?.data;
   const dados = bruto ? { ...bruto, campos: bruto.campos.map((campo) => ({ ...campo, valor: formatarValor(campo.valor) })) } : undefined;
@@ -354,6 +409,7 @@ export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
               <p className="px-4 py-3 text-xs text-subtle">Sem informação: {dados.campos.filter((campo) => campo.valor === "—").map((campo) => campo.rotulo).join(", ")}.</p>
             ) : null}
           </Card>
+          {bruto?.tabela ? <TabelaDaFicha tabela={bruto.tabela} nome={dados.titulo || "relatorio"} /> : null}
         </>
       ) : null}
     </div>

@@ -501,8 +501,11 @@ function dinheiro(valor: unknown) {
   return texto.startsWith("R$") ? texto : `R$ ${texto}`;
 }
 
-function ficha(titulo: unknown, subtitulo: unknown, campos: Array<[string, unknown]>) {
+type TabelaFicha = { titulo: string; colunas: string[]; linhas: string[][]; total: string };
+
+function ficha(titulo: unknown, subtitulo: unknown, campos: Array<[string, unknown]>, tabela?: TabelaFicha | null) {
   return {
+    ...(tabela ? { tabela } : {}),
     titulo: titulo ? String(titulo) : "Registro",
     subtitulo: subtitulo ? String(subtitulo) : "",
     campos: campos.map(([rotulo, valor]) => ({
@@ -516,6 +519,26 @@ function saldoGravado(valor: string) {
   const negativo = valor.trim().startsWith("-");
   const texto = valor.trim().replace(/^-/, "");
   return { texto: texto.length === 5 ? `${texto}:00` : texto, negativo };
+}
+
+type ItemFatura = { nome?: string | null; cargo?: string | null; modalidade?: string | null; inicio?: string | null; situacao?: string | null; valor?: number | string | null; unidade?: string | null };
+
+/** Relatório que formou o valor da cobrança (foto gravada pelo interno na geração). Sem linhas, não há tabela. */
+function tabelaDoRelatorio(itens: unknown): TabelaFicha | null {
+  if (!Array.isArray(itens) || itens.length === 0) return null;
+  const linhas = itens as ItemFatura[];
+  const comUnidade = linhas.some((item) => item.unidade);
+  const dinheiroBr = (valor: number) => `R$ ${valor.toFixed(2).replace(".", ",")}`;
+  const total = linhas.reduce((soma, item) => soma + Number(item.valor ?? 0), 0);
+  return {
+    titulo: "Relatório da cobrança",
+    colunas: [...(comUnidade ? ["Unidade"] : []), "Colaborador", "Cargo", "Modalidade", "Início", "Situação", "Valor"],
+    linhas: linhas.map((item) => [
+      ...(comUnidade ? [item.unidade ?? ""] : []),
+      item.nome ?? "", item.cargo ?? "", item.modalidade ?? "", item.inicio ?? "", item.situacao ?? "", dinheiroBr(Number(item.valor ?? 0)),
+    ]),
+    total: dinheiroBr(total),
+  };
 }
 
 export class PortalDadosService {
@@ -2053,13 +2076,28 @@ export class PortalDadosService {
     };
   }
 
+  private colunaItens = false;
+
+  /** A coluna `itens` nasce na migração do interno. Até ela rodar, o portal segue sem relatório em vez de quebrar a lista. */
+  private async temItens() {
+    if (this.colunaItens) return true;
+    const achou = await this.db.query(`
+      select 1 from information_schema.columns
+      where table_schema = 'dna_work' and table_name = 'cobranca_asaas' and column_name = 'itens'
+    `).then((resultado) => (resultado.rowCount ?? 0) > 0).catch(() => false);
+    this.colunaItens = achou;
+    return achou;
+  }
+
   async faturas(usuarioId: string, empresaId: string, situacao: string) {
     await this.garantir(usuarioId, empresaId);
+    const comItens = await this.temItens();
     const novas = await this.db.query<{
-      id: string; valor: string; vencimento: string; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; asaas: string | null;
+      id: string; valor: string; vencimento: string; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; asaas: string | null; relatorio: boolean;
     }>(`
       select id::text, valor::text, vencimento::text, data_pagamento::text as pagamento,
-             url_pagamento as link, situacao, descricao as competencia, asaas_payment_id as asaas
+             url_pagamento as link, situacao, descricao as competencia, asaas_payment_id as asaas,
+             ${comItens ? "(itens is not null and jsonb_array_length(itens) > 0)" : "false"} as relatorio
       from dna_work.cobranca_asaas
       where id_empresa = $1 and situacao <> 'cancelada'
     `, [empresaId]);
@@ -2081,6 +2119,7 @@ export class PortalDadosService {
         link: item.link,
         situacao: item.situacao === "paga" ? "Paga" : "Aberta",
         competencia: item.competencia,
+        relatorio: item.relatorio,
       })),
       ...antigas.rows.filter((item) => !item.asaas || !jaVeioDoAsaas.has(item.asaas)).map((item) => ({
         id: item.id,
@@ -2090,6 +2129,7 @@ export class PortalDadosService {
         link: item.link,
         situacao: item.status_fatura === "0" ? "Aberta" : "Paga",
         competencia: item.mes && item.ano ? `${item.mes}/${item.ano}` : null,
+        relatorio: false,
       })),
     ].filter((item) => situacao === "todas" || (situacao === "paga" ? item.situacao === "Paga" : item.situacao === "Aberta"));
     return lista.sort((a, b) => String(b.vencimento ?? "").localeCompare(String(a.vencimento ?? "")));
@@ -2558,8 +2598,10 @@ export class PortalDadosService {
   }
 
   private async detalheFatura(empresaId: string, id: string) {
+    const comItens = await this.temItens();
     const nova = await this.db.query(`
-      select descricao, vencimento::text, valor::text, situacao, data_pagamento::text as pagamento, url_pagamento
+      select descricao, vencimento::text, valor::text, situacao, data_pagamento::text as pagamento, url_pagamento,
+             ${comItens ? "itens" : "null::jsonb as itens"}
       from dna_work.cobranca_asaas
       where id::text = $1 and id_empresa = $2
     `, [id, empresaId]);
@@ -2568,7 +2610,7 @@ export class PortalDadosService {
       return ficha(linha.descricao || "Fatura", linha.situacao, [
         ["Competência", linha.descricao], ["Vencimento", linha.vencimento], ["Valor", dinheiro(linha.valor)],
         ["Situação", linha.situacao === "paga" ? "Paga" : "Aberta"], ["Pagamento", linha.pagamento], ["Link", linha.url_pagamento],
-      ]);
+      ], tabelaDoRelatorio(linha.itens));
     }
     const antiga = await this.db.query(`
       select mes, ano, vencimento_fatura, valor_inicial, desconto, acressimo, valor_final, status_fatura, data_pg, forma_pg, url_pg
