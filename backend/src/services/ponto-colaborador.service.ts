@@ -134,6 +134,8 @@ type ColaboradorPonto = {
   atualiza_senha: number | null;
   /** Início do contrato, "AAAA/MM/DD". */
   inicio?: string | null;
+  /** Desligado há até 48 horas: entra só para baixar os comprovantes. */
+  somenteComprovantes?: boolean;
 };
 
 type Batida = {
@@ -144,7 +146,15 @@ type Batida = {
   nsf_entrada: number | null;
   nsf_saida: number | null;
   id_carga: string | null;
+  data_saida?: string | null;
+  data_entrada?: string | null;
 };
+
+/** Dias depois do último dia de trabalho em que o desligado ainda baixa os comprovantes (48 horas). */
+const DIAS_DE_ACESSO_DESLIGADO = 2;
+
+/** Marcações dentro de 11 horas (a interjornada da CLT) depois de uma saída ainda são da mesma jornada. */
+const MESMA_JORNADA_MS = 11 * 3600 * 1000;
 
 const DIAS = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"] as const;
 
@@ -169,7 +179,21 @@ export class PontoColaboradorService {
       order by col.data_inicio desc nulls last
       limit 1
     `, [digitos]);
-    const pessoa = encontrado.rows[0];
+    // Desligado há pouco: entra só para baixar os comprovantes (Portaria 671, art. 80: as últimas 48 horas).
+    const desligado = encontrado.rows[0] ? undefined : (await this.db.query<ColaboradorPonto & { senha: string | null; senha_hash: string | null }>(`
+      select col.id_colaborador, c.id_candidato, col.id_empresa, c.senha, c.senha_hash, c.cpf, c.atualiza_senha,
+             case when c.usanomesocial::text = '1' then coalesce(nullif(c.nomesocial, ''), c.nome) else c.nome end as nome,
+             coalesce(e.nome_fantasia, e.razao_social, 'Empresa') as empresa
+      from dna_work.candidato c
+      join dna_work.colaborador col on col.id_candidato = c.id_candidato
+      join dna_work.empresa e on e.id_empresa = col.id_empresa
+      where regexp_replace(coalesce(c.cpf, ''), '\\D', '', 'g') = $1
+        and coalesce(col.status_colaborador, 1) = 0
+        and replace(col.data_desligamento, '-', '/') >= $2
+      order by col.data_desligamento desc
+      limit 1
+    `, [digitos, diaAnteriorN(agoraSp().iso, DIAS_DE_ACESSO_DESLIGADO)])).rows[0];
+    const pessoa = encontrado.rows[0] ?? desligado;
     const conferida = pessoa ? await senhaConfere(pessoa, senha) : { ok: false, temHash: false };
     if (!pessoa || !conferida.ok) throw new AppError(401, "LOGIN_INVALIDO", "CPF ou senha inválidos.");
     // Ainda no MD5 (ou com o MD5 antigo guardado junto): passa para o Argon2id e apaga o MD5.
@@ -182,7 +206,29 @@ export class PontoColaboradorService {
       empresa: pessoa.empresa,
       cpf: pessoa.cpf,
       atualiza_senha: pessoa.atualiza_senha,
+      somenteComprovantes: Boolean(desligado),
     };
+  }
+
+  /** Desligado ainda dentro das 48 horas (último dia + 2 dias), com a mesma senha: pode ver os comprovantes. */
+  async acessoSoComprovantes(idColaborador: string, marca?: string): Promise<boolean> {
+    const linha = await this.db.query(`
+      select 1 from dna_work.colaborador col
+      join dna_work.candidato c on c.id_candidato = col.id_candidato
+      where col.id_colaborador = $1 and coalesce(col.status_colaborador, 1) = 0
+        and replace(col.data_desligamento, '-', '/') >= $2
+        and ($3::text is null or left(md5(coalesce(c.senha_hash, '') || coalesce(c.senha, '')), 16) = $3)
+    `, [idColaborador, diaAnteriorN(agoraSp().iso, DIAS_DE_ACESSO_DESLIGADO), marca ?? null]);
+    return Boolean(linha.rowCount);
+  }
+
+  /** Senha provisória (criada ou redefinida pela empresa) ainda não trocada: não bate ponto nem usa a gestão. */
+  async precisaTrocarSenha(idColaborador: string): Promise<boolean> {
+    const linha = await this.db.query<{ atualiza: string | null }>(
+      "select c.atualiza_senha::text as atualiza from dna_work.colaborador col join dna_work.candidato c on c.id_candidato = col.id_candidato where col.id_colaborador = $1",
+      [idColaborador],
+    );
+    return linha.rows[0]?.atualiza === "1";
   }
 
   /** Marca curta da senha atual (vai no token): trocou a senha, as sessões abertas antes param de valer. */
@@ -228,8 +274,8 @@ export class PontoColaboradorService {
    */
   private async saidasPendentes(idColaborador: string, agora: { iso: string; legado: string; hora: string }) {
     const ontem = diaAnteriorN(agora.iso, 1);
-    const linhas = await this.db.query<{ id: number; data: string; entrada: string | null; id_carga: string | null }>(`
-      select t.id, t.data, ${ENTRADA} as entrada, t.id_carga
+    const linhas = await this.db.query<{ id: number; data: string; entrada: string | null; id_carga: string | null; data_entrada: string | null }>(`
+      select t.id, t.data, ${ENTRADA} as entrada, t.id_carga, t.data_entrada
       from dna_work.tabela_ponto t
       where t.id_colaborador = $1 and coalesce(t.excluido, 0) = 0 and t.data >= $2 and t.data < $3
         and coalesce(${SAIDA}, '') = '' and coalesce(${ENTRADA}, '') <> ''
@@ -240,6 +286,10 @@ export class PontoColaboradorService {
     for (const linha of linhas.rows) {
       // Turno da noite de ontem ainda pode fechar hoje de manhã (o app aceita a saída até o meio-dia).
       if (linha.data === ontem && agora.hora < "12:00:00" && (await this.noturno(linha.id_carga))) continue;
+      // Entrada de menos de 16 horas atrás (ex.: volta do intervalo depois da meia-noite) ainda pode ser fechada.
+      const entrou = instante(dataValidaOu(linha.data_entrada, linha.data), linha.entrada);
+      const agoraMs = instante(agora.legado, agora.hora);
+      if (entrou !== null && agoraMs !== null && agoraMs >= entrou && agoraMs - entrou < 16 * 3600 * 1000) continue;
       pendentes.push({ id: linha.id, data: dataBr(linha.data), entrada: (linha.entrada ?? "").slice(0, 5) });
     }
     return pendentes;
@@ -430,6 +480,10 @@ export class PontoColaboradorService {
 
   async bater(idColaborador: string, confirmar: boolean, latitude: number | null, longitude: number | null, dispositivo: string) {
     const pessoa = await this.pessoa(idColaborador);
+    // A marcação é do próprio trabalhador (Portaria 671): com a senha que a empresa criou ou redefiniu, ainda não.
+    if (Number(pessoa.atualiza_senha) === 1) {
+      throw new AppError(403, "TROCAR_SENHA", "Troque a senha provisória antes de registrar o ponto.");
+    }
     // Horário de hoje lido antes de pegar a conexão (entrada nova é sempre de hoje).
     const hojeLegado = agoraSp().legado;
     const cargaHoje = await this.cargaDoDia(idColaborador, hojeLegado);
@@ -504,6 +558,11 @@ export class PontoColaboradorService {
   }
 
   private async bloqueio(idColaborador: string, data: string, q: Consulta = this.db) {
+    const inicio = (await q.query<{ inicio: string | null }>(
+      "select replace(data_inicio, '-', '/') as inicio from dna_work.colaborador where id_colaborador = $1",
+      [idColaborador],
+    )).rows[0]?.inicio;
+    if (inicio && /^\d{4}\/\d{2}\/\d{2}$/.test(inicio) && inicio > data) return `Seu contrato começa em ${dataBr(inicio)}.`;
     const ferias = await q.query(`
       select 1 from dna_work.ferias
       where id_colaborador = $1 and replace(inicio, '-', '/') <= $2 and replace(fim, '-', '/') >= $2
@@ -541,16 +600,33 @@ export class PontoColaboradorService {
   private async decidir(idColaborador: string, agora: { legado: string; hora: string; iso: string }, q: Consulta = this.db) {
     const rows = await q.query<Batida>(`
       select id, data, coalesce(entrada_editado, entrada) as entrada, coalesce(saida_editado, saida) as saida,
-             nsf_entrada, nsf_saida, id_carga
+             nsf_entrada, nsf_saida, id_carga, data_saida, data_entrada
       from dna_work.tabela_ponto
       where id_colaborador = $1 and coalesce(excluido, 0) = 0
-      order by data desc, coalesce(nullif(btrim(entrada_editado), ''), entrada) desc, id desc
+      -- A mais recente pela data e hora REAIS da entrada: no turno da noite, a volta das 03:00 é depois da entrada
+      -- das 22:00 do mesmo dia de jornada (pela hora em texto ela viria antes).
+      order by data desc, coalesce(nullif(data_entrada, ''), data) desc, coalesce(nullif(btrim(entrada_editado), ''), entrada) desc, id desc
       limit 1
     `, [idColaborador]);
     const ultimo = rows.rows[0];
     const ontem = diaAnterior(agora.iso);
+    if (ultimo?.saida && ultimo.data !== agora.legado) {
+      // Volta do intervalo depois da meia-noite (turno da noite: 22h-02h e 03h-06h): a entrada continua na jornada do
+      // dia em que começou, para o espelho não partir a noite em dois dias.
+      const saiu = instante(dataValidaOu(ultimo.data_saida, ultimo.data), ultimo.saida);
+      const agoraMs = instante(agora.legado, agora.hora);
+      if (saiu !== null && agoraMs !== null && agoraMs >= saiu && agoraMs - saiu < MESMA_JORNADA_MS) {
+        return { tipo: "entrada" as const, data: ultimo.data, id: 0, entrada: "" };
+      }
+    }
     if (!ultimo || ultimo.saida) return { tipo: "entrada" as const, data: agora.legado, id: 0, entrada: "" };
     if (ultimo.data === agora.legado) return { tipo: "saida" as const, data: ultimo.data, id: ultimo.id, entrada: ultimo.entrada ?? "" };
+    // Entrada ainda aberta, feita há menos de 16 horas (ex.: voltou do intervalo depois da meia-noite): é a saída dela.
+    const entrou = instante(dataValidaOu(ultimo.data_entrada, ultimo.data), ultimo.entrada);
+    const agoraMs = instante(agora.legado, agora.hora);
+    if (entrou !== null && agoraMs !== null && agoraMs >= entrou && agoraMs - entrou < 16 * 3600 * 1000) {
+      return { tipo: "saida" as const, data: ultimo.data, id: ultimo.id, entrada: ultimo.entrada ?? "" };
+    }
     const noturno = await this.noturno(ultimo.id_carga, q);
     if (noturno && agora.hora < "12:00:00" && ultimo.data === ontem) {
       return { tipo: "saida" as const, data: ultimo.data, id: ultimo.id, entrada: ultimo.entrada ?? "" };
@@ -559,11 +635,14 @@ export class PontoColaboradorService {
   }
 
   private async ultimaBatida(idColaborador: string, q: Consulta = this.db) {
+    // Data e hora REAIS da última marcação do relógio (a saída do turno da noite é do dia seguinte: data_saida).
     const rows = await q.query<{ data: string; hora: string }>(`
-      select data, coalesce(nullif(saida, ''), entrada) as hora
+      select case when nullif(saida, '') is not null then coalesce(nullif(data_saida, ''), data)
+                  else coalesce(nullif(data_entrada, ''), data) end as data,
+             coalesce(nullif(saida, ''), entrada) as hora
       from dna_work.tabela_ponto
       where id_colaborador = $1 and coalesce(excluido, 0) = 0 and coalesce(entrada, '') <> ''
-      order by data desc, coalesce(nullif(btrim(entrada_editado), ''), entrada) desc, id desc
+      order by 1 desc, 2 desc, id desc
       limit 1
     `, [idColaborador]);
     return rows.rows[0] ?? null;
@@ -684,9 +763,23 @@ function cpf12(cpf: string | null) {
   return (cpf ?? "").replace(/\D/g, "").padStart(12, "0").slice(-12);
 }
 
+/** Instante (ms) de uma data "AAAA/MM/DD" e hora "hh:mm:ss" no mesmo fuso (só para comparar). */
+function instante(data: string | null | undefined, hora: string | null | undefined) {
+  if (!data || !hora || !/^\d{4}[/-]\d{2}[/-]\d{2}$/.test(data) || !/^\d{2}:\d{2}/.test(hora)) return null;
+  const ms = Date.parse(`${data.replaceAll("/", "-")}T${hora.length === 5 ? `${hora}:00` : hora.slice(0, 8)}Z`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function dataValidaOu(data: string | null | undefined, padrao: string) {
+  return data && /^\d{4}[/-]\d{2}[/-]\d{2}$/.test(data) ? data : padrao;
+}
+
+/** Minutos desde a última marcação, pela data e hora reais (o clique logo depois da meia-noite também conta). */
 function minutosEntre(batida: { data: string; hora: string }, agora: { legado: string; hora: string }) {
-  if (batida.data !== agora.legado) return 99;
-    return (segundos(agora.hora) - segundos(batida.hora)) / 60;
+  const antes = instante(batida.data, batida.hora);
+  const depois = instante(agora.legado, agora.hora);
+  if (antes === null || depois === null || depois < antes) return 99;
+  return (depois - antes) / 60_000;
 }
 
 function segundos(hora: string) {
@@ -695,7 +788,9 @@ function segundos(hora: string) {
 }
 
 function horasEntre(inicio: string, fim: string) {
-  const total = Math.max(0, segundos(fim) - segundos(inicio));
+  // Saída depois da meia-noite (turno da noite): soma 24 h.
+  let total = segundos(fim) - segundos(inicio);
+  if (total < 0) total += 24 * 3600;
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;

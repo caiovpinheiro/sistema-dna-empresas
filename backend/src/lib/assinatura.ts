@@ -50,7 +50,9 @@ export function carregarCertificado(opcoes: { base64: string; arquivo: string; s
   const chaveForge = chaves[0]?.key as forge.pki.rsa.PrivateKey | undefined;
   if (!chaveForge || !certificados.length) throw new Error("O .pfx não tem chave privada e certificado.");
   // O titular é o certificado cuja chave pública bate com a chave privada (o resto é a cadeia da AC).
-  const titular = certificados.find((cert) => (cert.publicKey as forge.pki.rsa.PublicKey).n.equals(chaveForge.n)) ?? certificados[0];
+  const titular = certificados.find((cert) => (cert.publicKey as forge.pki.rsa.PublicKey).n.equals(chaveForge.n));
+  // Chave de um certificado e certificado de outro: assinaria arquivos que nenhum validador aceita.
+  if (!titular) throw new Error("A chave privada do .pfx não corresponde a nenhum certificado dele.");
   const der = (cert: forge.pki.Certificate) => Buffer.from(asn1.toDer(pki.certificateToAsn1(cert)).getBytes(), "binary");
   // Completa a cadeia até a raiz com as ACs conhecidas (o .pfx costuma vir só com o titular).
   const conhecidas = CADEIA_ICP_BRASIL.map((pem) => pki.certificateFromPem(pem));

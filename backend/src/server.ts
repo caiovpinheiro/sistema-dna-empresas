@@ -125,10 +125,11 @@ const limpeza = setInterval(() => void limparAcessos(), 24 * 60 * 60 * 1000);
 limpeza.unref();
 const app = await buildEmpresaApp(config, db);
 const host = process.env.NODE_ENV === "production" ? "0.0.0.0" : config.HOST;
-await app.listen({ port: config.PORT, host });
-// REP-P: Hora Legal e registro de quedas (só grava no AFD em produção).
+// REP-P: Hora Legal e registro de quedas (só grava no AFD em produção). Antes de aceitar pedidos, para a primeira
+// batida já usar a hora conferida e o NSR dos eventos de queda ficar antes dela.
 await iniciarMonitorRep(db, { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) }, process.env.NODE_ENV === "production")
   .catch((erro) => app.log.warn(`REP-P: vigia não iniciou (${(erro as Error).message}).`));
+await app.listen({ port: config.PORT, host });
 
 const shutdown = async () => {
   await app.close();

@@ -90,6 +90,15 @@ function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
       erros.push(`${rotulo}: a refeição não pode ser maior que o expediente.`);
       continue;
     }
+    // Refeição com horário fixo precisa ficar dentro do expediente.
+    if (dia.pausa && !dia.refeicaoLivre && dia.saidaRefeicao && dia.retornoRefeicao) {
+      const sai = entre(dia.entrada, dia.saidaRefeicao);
+      const volta = entre(dia.entrada, dia.retornoRefeicao);
+      if (sai <= 0 || volta <= sai || volta >= entre(dia.entrada, dia.saida)) {
+        erros.push(`${rotulo}: a refeição precisa ficar entre a entrada e a saída.`);
+        continue;
+      }
+    }
     const trabalhado = entre(dia.entrada, dia.saida) - intervalo;
     semana += trabalhado;
     if (intervalo > 120) avisos.push(`${rotulo}: intervalo de refeição acima de 2 horas só vale com acordo escrito ou convenção coletiva (CLT, art. 71).`);
@@ -99,7 +108,7 @@ function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
     }
     if (trabalhado > 600) erros.push(`${rotulo}: ${horas(trabalhado)} de trabalho. Pela CLT o dia não pode passar de 10 horas (art. 59).`);
     else if (trabalhado > 480) avisos.push(`${rotulo}: ${horas(trabalhado)} de trabalho. Mais de 8 horas no dia só vale com acordo de compensação de horas (CLT, art. 59, §2º).`);
-    if (trabalhado > 360 && intervalo < 30) erros.push(`${rotulo}: mais de 6 horas de trabalho exigem pelo menos 1 hora de intervalo para refeição (CLT, art. 71).`);
+    if (trabalhado > 360 && intervalo < 30) erros.push(`${rotulo}: mais de 6 horas de trabalho exigem intervalo de 1 hora para refeição, ou de pelo menos 30 minutos com convenção ou acordo coletivo (CLT, arts. 71 e 611-A).`);
     else if (trabalhado > 360 && intervalo < 60) avisos.push(`${rotulo}: intervalo menor que 1 hora só vale se a convenção ou o acordo coletivo permitir (CLT, art. 611-A, III).`);
     else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) erros.push(`${rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
   }
@@ -116,7 +125,20 @@ function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
   }
   if (modalidade === "1" && semana > 1800) erros.push(`${horas(semana)} por semana. Estágio pode ter no máximo 30 horas semanais (Lei 11.788/2008, art. 10).`);
   if (modalidade === "2" && semana > 2640) erros.push(`${horas(semana)} por semana. Pela CLT o máximo é 44 horas semanais (Constituição, art. 7º, XIII).`);
-  if (modalidade === "2" && DIAS.every(([chave]) => dias[chave].trabalha)) erros.push("Sem nenhum dia de folga. A pessoa precisa de um descanso semanal de 24 horas (CLT, art. 67).");
+  // Descanso semanal: 24 horas seguidas sem trabalho em algum ponto da semana (turno da noite conta a saída real).
+  if (modalidade === "2") {
+    const turnos = DIAS.map(([chave], i) => {
+      const dia = dias[chave];
+      if (!dia.trabalha || !dia.entrada || !dia.saida) return null;
+      const inicio = i * 1440 + minutos(dia.entrada);
+      return { inicio, fim: inicio + entre(dia.entrada, dia.saida) };
+    }).filter((turno): turno is { inicio: number; fim: number } => Boolean(turno));
+    const temDescanso = turnos.length <= 1 || turnos.some((turno, i) => {
+      const proximo = turnos[(i + 1) % turnos.length];
+      return proximo.inicio + (i + 1 === turnos.length ? 7 * 1440 : 0) - turno.fim >= 1440;
+    });
+    if (!temDescanso) erros.push("Sem 24 horas seguidas de descanso na semana. A pessoa precisa de um descanso semanal de 24 horas (CLT, art. 67).");
+  }
   return { erros, avisos, semana };
 }
 

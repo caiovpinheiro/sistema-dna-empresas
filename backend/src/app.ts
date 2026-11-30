@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { EmpresaConfig } from "./config.js";
 import { AppError } from "./lib/errors.js";
 import { pingServico, tokenDoServico } from "./lib/servico.js";
-import { registrarAcesso } from "./lib/registro-acesso.js";
+import { ipDoPedido, registrarAcesso } from "./lib/registro-acesso.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
@@ -52,6 +52,8 @@ type PontoToken = {
   jti?: string;
   sv?: string;
   exp?: number;
+  /** Desligado há até 48 horas: só os comprovantes. */
+  leitura?: boolean;
 };
 
 declare module "fastify" {
@@ -110,7 +112,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, { origin: config.corsOrigins, credentials: true });
-  await app.register(rateLimit, { global: true, max: 300, timeWindow: "1 minute" });
+  await app.register(rateLimit, { global: true, max: 300, timeWindow: "1 minute", keyGenerator: (request) => ipDoPedido(request) });
   await app.register(cookie);
   await app.register(jwt, {
     secret: config.JWT_SECRET,
@@ -132,11 +134,26 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   });
 
   app.addHook("onRequest", async (request, reply) => {
-    const url = request.url.split("?")[0];
+    // Decide pelo caminho da rota que o roteador encontrou (já decodificado): "/%61pi/..." chegava na rota sem passar
+    // pela conferência do login, que olhava o texto cru do endereço.
+    const crua = request.url.split("?")[0];
+    let url = request.routeOptions?.url ?? crua;
+    if (!request.routeOptions?.url) { try { url = decodeURIComponent(crua); } catch { url = crua; } }
     if (request.method === "OPTIONS" || url === "/health" || url === "/api/v1/empresa/login" || url === "/api/v1/ponto/login" || url === "/api/v1/servico/ping" || url === "/api/v1/servico/interno" || url.startsWith("/api/v1/publico/cadastro")) return;
     if (url.startsWith("/api/v1/ponto")) {
       await autenticarPonto(app, request);
       await conferirSessao(request.pontoColaborador!.jti);
+      // Desligado há até 48 horas: só os comprovantes (e sair).
+      if (request.pontoColaborador!.leitura) {
+        if (!(await ponto.acessoSoComprovantes(request.pontoColaborador!.sub, request.pontoColaborador!.sv))) {
+          reply.clearCookie(COOKIE_PONTO, { path: "/" });
+          throw new AppError(401, "ACESSO_ENCERRADO", "Seu acesso ao ponto foi encerrado. Fale com a empresa.");
+        }
+        if (url !== "/api/v1/ponto/comprovantes" && url !== "/api/v1/ponto/comprovante/:nsr" && url !== "/api/v1/ponto/logout") {
+          throw new AppError(403, "SOMENTE_COMPROVANTES", "Seu contrato foi encerrado. Você ainda pode baixar os comprovantes das suas marcações.");
+        }
+        return;
+      }
       // Desligado (ou tirado do ponto) perde o acesso na hora, mesmo com o login ainda aberto no celular. Senha trocada
       // (por ele ou pela empresa) também derruba as sessões abertas antes da troca.
       if (!(await ponto.acessoAtivo(request.pontoColaborador!.sub, request.pontoColaborador!.sv))) {
@@ -174,8 +191,8 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   };
   const tokenEmpresa = async (sessao: SessaoEmpresa) =>
     app.jwt.sign({ ...payloadDe(sessao), jti: randomUUID(), sv: await portal.marcaDaSenha(sessao.id) });
-  const tokenPonto = async (pessoa: { id_colaborador: string; nome: string; id_empresa: string }) =>
-    app.jwt.sign({ sub: pessoa.id_colaborador, role: "ponto", nome: pessoa.nome, empresaId: pessoa.id_empresa, jti: randomUUID(), sv: await ponto.marcaDaSenha(pessoa.id_colaborador) } as unknown as EmpresaToken);
+  const tokenPonto = async (pessoa: { id_colaborador: string; nome: string; id_empresa: string; somenteComprovantes?: boolean }) =>
+    app.jwt.sign({ sub: pessoa.id_colaborador, role: "ponto", nome: pessoa.nome, empresaId: pessoa.id_empresa, jti: randomUUID(), sv: await ponto.marcaDaSenha(pessoa.id_colaborador), ...(pessoa.somenteComprovantes ? { leitura: true } : {}) } as unknown as EmpresaToken);
 
   app.get("/health", async () => ({ ok: true, servico: "empresas" }));
 
@@ -195,7 +212,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const bruto = request.body;
     const website = bruto && typeof bruto === "object" && "website" in bruto ? String((bruto as { website?: unknown }).website ?? "") : "";
     if (website.trim()) throw new AppError(422, "CADASTRO_RECUSADO", "Não foi possível concluir o cadastro.");
-    return { success: true, data: await cadastro.concluir(bruto, request.ip) };
+    return { success: true, data: await cadastro.concluir(bruto, ipDoPedido(request)) };
   });
 
   app.get("/api/v1/servico/ping", async (request, reply) => {
@@ -284,13 +301,21 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   });
 
   // Só o login da empresa liga o ponto (não um colaborador com permissão pelo app do ponto).
-  app.post("/api/v1/empresa/ponto/ativar", async (request) => ({
-    success: true,
-    data: await dados.ativarPonto(request.user.sub, request.user.empresaId!, {
-      ip: request.ip,
-      navegador: String(request.headers["user-agent"] ?? "") || null,
-    }),
-  }));
+  app.post("/api/v1/empresa/ponto/ativar", async (request) => {
+    const body = ler(z.object({ nomeResponsavel: z.string().max(255).optional(), cpfResponsavel: z.string().max(20).optional() }), request.body ?? {});
+    return {
+      success: true,
+      data: await dados.ativarPonto(request.user.sub, request.user.empresaId!, {
+        ip: ipDoPedido(request),
+        navegador: String(request.headers["user-agent"] ?? "") || null,
+      }, { nome: body.nomeResponsavel, cpf: body.cpfResponsavel }),
+    };
+  });
+  // Empresa com o ponto já ligado e sem CPF do responsável: completa pelo início do portal.
+  app.post("/api/v1/empresa/ponto/responsavel", async (request) => {
+    const body = ler(z.object({ nomeResponsavel: z.string().max(255), cpfResponsavel: z.string().max(20) }), request.body);
+    return { success: true, data: await dados.salvarResponsavelPonto(request.user.sub, request.user.empresaId!, { nome: body.nomeResponsavel, cpf: body.cpfResponsavel }) };
+  });
 
   app.get("/api/v1/empresa/menu", async (request) => {
     const menu = await portal.menu(request.user.sub, request.user.empresaId!);
@@ -359,6 +384,9 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   type Contexto = { usuarioId: string; empresaId: string; acesso: Acesso };
   const daEmpresa = async (request: FastifyRequest): Promise<Contexto> => ({ usuarioId: request.user.sub, empresaId: request.user.empresaId!, acesso: EMPRESA });
   const doGestor = async (request: FastifyRequest): Promise<Contexto> => {
+    if (await ponto.precisaTrocarSenha(request.pontoColaborador!.sub)) {
+      throw new AppError(403, "TROCAR_SENHA", "Troque a senha provisória antes de usar a gestão do ponto.");
+    }
     const gestor = await permissoes.gestor(request.pontoColaborador!.sub);
     if (!gestor || !gestor.acesso.permissoes.size || !gestor.usuarioEmpresa) {
       throw new AppError(403, "SEM_PERMISSAO", "Você não tem permissão para cuidar do ponto de outros colaboradores.");
@@ -393,7 +421,9 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const gestorDe = (c: Contexto) => (c.acesso.limitado ? c.acesso.eu : null);
 
   app.get("/api/v1/ponto/gestao/sessao", async (request) => {
-    const gestor = await permissoes.gestor(request.pontoColaborador!.sub);
+    // Com a senha provisória ainda não trocada, a gestão fica escondida (as rotas dela também recusam).
+    const provisoria = await ponto.precisaTrocarSenha(request.pontoColaborador!.sub);
+    const gestor = provisoria ? null : await permissoes.gestor(request.pontoColaborador!.sub);
     const acesso = gestor?.acesso ?? { limitado: true, eu: "", permissoes: new Map() };
     return { success: true, data: { acesso: Perm.resumo(acesso), abas: Perm.abas(acesso) } };
   });
@@ -404,8 +434,24 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   rotaDoPonto("GET", "/jornadas", verAlgo, (_r, c) => dados.jornadas(c.usuarioId, c.empresaId));
   rotaDoPonto("GET", "/jornadas/:id", verAlgo, (r, c) => dados.jornada(c.usuarioId, c.empresaId, idDe(r)));
   rotaDoPonto("POST", "/jornadas", soEmpresa, (r, c) => dados.salvarJornadaEmpresa(c.usuarioId, c.empresaId, corpo(r.body)));
-  rotaDoPonto("PUT", "/jornadas/:id", soEmpresa, (r, c) => dados.salvarJornadaEmpresa(c.usuarioId, c.empresaId, corpo(r.body), idDe(r)));
-  rotaDoPonto("DELETE", "/jornadas/:id", soEmpresa, (r, c) => dados.excluirJornada(c.usuarioId, c.empresaId, idDe(r)));
+  // Gestor com "empresa" limitada: não mexe na jornada que ele mesmo usa nem numa que vale para gente fora do alcance dele
+  // (mudar a jornada muda o horário de todos que a usam).
+  const jornadaDoGestor: Guarda = async (r, c) => {
+    Perm.exigir(c.acesso, "empresa");
+    const usam = (await db.query<{ id_candidato: string }>(`
+      select distinct col.id_candidato
+      from dna_work.carga_horaria ch
+      join dna_work.colaborador col on col.id_colaborador = ch.id_colaborador
+      where ch.escala::text = $1 and col.id_empresa = $2 and coalesce(col.status_colaborador, 1) = 1
+    `, [idDe(r), c.empresaId])).rows.map((linha) => linha.id_candidato);
+    if (usam.includes(c.acesso.eu)) throw new AppError(403, "PROPRIA_JORNADA", "Você não pode alterar a jornada que você mesmo usa.");
+    const alcance = Perm.alcance(c.acesso, "empresa");
+    if (alcance && usam.some((id) => !alcance.has(id))) {
+      throw new AppError(403, "JORNADA_FORA_DO_ALCANCE", "Esta jornada também é usada por pessoas que você não gerencia. Peça à empresa para alterá-la.");
+    }
+  };
+  rotaDoPonto("PUT", "/jornadas/:id", jornadaDoGestor, (r, c) => dados.salvarJornadaEmpresa(c.usuarioId, c.empresaId, corpo(r.body), idDe(r)));
+  rotaDoPonto("DELETE", "/jornadas/:id", jornadaDoGestor, (r, c) => dados.excluirJornada(c.usuarioId, c.empresaId, idDe(r)));
   rotaDoPonto("GET", "/feriados", verAlgo, (r, c) => dados.feriados(c.usuarioId, c.empresaId, (r.query as { ano?: string }).ano));
   rotaDoPonto("POST", "/feriados", soEmpresa, (r, c) => dados.salvarFeriado(c.usuarioId, c.empresaId, corpo(r.body)));
   rotaDoPonto("DELETE", "/feriados/:id", soEmpresa, (r, c) => dados.excluirFeriado(c.usuarioId, c.empresaId, idDe(r)));
@@ -484,7 +530,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const token = await tokenPonto(pessoa);
     await registrarAcesso(db, request, { sistema: "ponto", evento: "login", usuario: pessoa.id_colaborador, empresa: pessoa.id_empresa });
     reply.setCookie(COOKIE_PONTO, token, cookieOptions(config));
-    return { success: true, data: { nome: pessoa.nome, empresa: pessoa.empresa } };
+    return { success: true, data: { nome: pessoa.nome, empresa: pessoa.empresa, somenteComprovantes: Boolean(pessoa.somenteComprovantes) } };
   });
   app.post("/api/v1/ponto/logout", async (request, reply) => {
     await encerrarSessao(request.pontoColaborador?.jti, request.pontoColaborador?.exp);
@@ -509,8 +555,10 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     data: await repP.comprovantes(request.pontoColaborador!.sub),
   }));
   app.get("/api/v1/ponto/comprovante/:nsr", async (request, reply) => {
-    const nsr = Number((request.params as { nsr?: string }).nsr);
-    if (!Number.isInteger(nsr) || nsr < 1) throw new AppError(422, "VALIDACAO", "Marcação inválida.");
+    const bruto = String((request.params as { nsr?: string }).nsr ?? "");
+    const nsr = Number(bruto);
+    // Só dígitos e dentro do NSR do AFD (9 posições): número enorme estourava o inteiro do banco (erro 500).
+    if (!/^\d{1,9}$/.test(bruto) || nsr < 1) throw new AppError(422, "VALIDACAO", "Marcação inválida.");
     const arquivo = await repP.comprovantePdf(request.pontoColaborador!.sub, nsr);
     return reply
       .header("content-type", "application/pdf")
@@ -524,8 +572,8 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.post("/api/v1/ponto/bater", async (request) => {
     const body = ler(z.object({
       confirmar: z.boolean().optional(),
-      latitude: z.number().finite().optional(),
-      longitude: z.number().finite().optional(),
+      latitude: z.number().finite().min(-90).max(90).optional(),
+      longitude: z.number().finite().min(-180).max(180).optional(),
     }), request.body);
     const dispositivo = String(request.headers["user-agent"] ?? "").slice(0, 100);
     return {

@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 
@@ -37,6 +38,16 @@ export async function limparAcessosAntigos(db: Pool): Promise<number> {
   return r.rowCount ?? 0;
 }
 
+/**
+ * IP do pedido: o que o proxy informou, se for um IP de verdade; senão, o da conexão. Um X-Forwarded-For com texto
+ * qualquer (acesso direto, sem proxy) não vira o IP gravado nem burla o limite de pedidos.
+ */
+export function ipDoPedido(request: FastifyRequest) {
+  const informado = String(request.ip ?? "").trim();
+  if (isIP(informado)) return informado;
+  return String(request.socket?.remoteAddress ?? "").slice(0, 64) || "desconhecido";
+}
+
 /** Grava um acesso. Falha aqui não pode derrubar o login nem o sair: só vira aviso no log. */
 export async function registrarAcesso(
   db: Pool,
@@ -48,7 +59,7 @@ export async function registrarAcesso(
     await db.query(
       `insert into dna_work.registro_acesso (sistema, evento, id_usuario, id_empresa, ip, navegador)
        values ($1, $2, $3, $4, $5, $6)`,
-      [dados.sistema, dados.evento, dados.usuario, dados.empresa ?? null, request.ip, navegador],
+      [dados.sistema, dados.evento, dados.usuario, dados.empresa ?? null, ipDoPedido(request), navegador],
     );
   } catch (error) {
     request.log.warn({ message: (error as Error).message }, "registro de acesso não gravado");

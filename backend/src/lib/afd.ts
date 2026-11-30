@@ -24,9 +24,41 @@ export function crc16Kermit(texto: string): string {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
+/** Letras fora do ISO-8859-1 que não somem tirando o acento. */
+const TROCAS: Record<string, string> = {
+  "Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "Ħ": "H", "ħ": "h", "ı": "i", "Œ": "OE", "œ": "oe", "ẞ": "SS",
+  "‘": "'", "’": "'", "‚": "'", "‛": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-", "…": "...",
+};
+
+/**
+ * Texto seguro para os arquivos em ISO-8859-1 (AFD e AEJ): o que não existe nessa codificação vira a letra sem
+ * acento (Ž → Z), uma troca conhecida (’ → ') ou "?"; caracteres de controle (TAB, NUL...) viram espaço.
+ */
+export function textoLatin1(valor: string | null | undefined) {
+  let saida = "";
+  for (const c of (valor ?? "").normalize("NFC")) {
+    const codigo = c.codePointAt(0)!;
+    if (codigo < 0x20 || (codigo >= 0x7f && codigo < 0xa0)) saida += " ";
+    else if (codigo <= 0xff) saida += c;
+    else if (TROCAS[c]) saida += TROCAS[c];
+    else {
+      const base = c.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      saida += base && [...base].every((letra) => letra.codePointAt(0)! <= 0xff) ? base : "?";
+    }
+  }
+  return saida;
+}
+
 /** Alfanumérico: à esquerda, completado com espaços (e cortado no tamanho). Sem quebra de linha nem "|". */
 export function alfa(valor: string | null | undefined, tamanho: number) {
-  return (valor ?? "").replace(/[\r\n|]/g, " ").slice(0, tamanho).padEnd(tamanho, " ");
+  return textoLatin1(valor).replace(/\|/g, " ").slice(0, tamanho).padEnd(tamanho, " ");
+}
+
+/** Data "AAAA-MM-DD" que existe no calendário (30/02 não passa). */
+export function dataReal(valor: string | null | undefined) {
+  if (!valor || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const data = new Date(`${valor}T12:00:00Z`);
+  return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === valor && valor >= "2000-01-01";
 }
 
 /** Numérico com zeros à esquerda. */
@@ -74,14 +106,40 @@ export function trailer(contagem: Record<number, number>) {
 /** Tamanho de cada tipo no leiaute (linhas antigas mais curtas são completadas com espaços). */
 const TAMANHO: Record<number, number> = { 2: 331, 3: 50, 4: 73, 5: 118, 6: 36, 7: 137 };
 
+/** Segundos "00" num campo DH que começa na posição (base 0) indicada: o leiaute 004 não aceita segundos. */
+function semSegundos(linha: string, inicio: number) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(linha.slice(inicio, inicio + 19)) ? linha.slice(0, inicio + 17) + "00" + linha.slice(inicio + 19) : linha;
+}
+
+/** Campos 1 a 7 de uma marcação (tipo 7) no leiaute 004: a base do hash encadeado. */
+export function camposMarcacao(linha: string) {
+  return semSegundos(semSegundos(linha.slice(0, 73), 10), 46);
+}
+
+/**
+ * Linha no leiaute 004. As do sistema antigo foram gravadas com segundos reais, sem hash (tipo 7) e com outro CRC
+ * (tipos 2 e 5): o formato é ajustado aqui, sem mudar NSR, datas, horas e minutos, CPF ou nomes; o hash do tipo 7 é o
+ * guardado na coluna rash (calculado uma vez, em ordem de NSR, encadeando as marcações).
+ */
+export function linhaNoLeiaute(tipo: number, linha: string, rash: string | null) {
+  if (tipo === 7 && linha.length === 73) return camposMarcacao(linha) + (rash && rash.length === 64 ? rash : "").padEnd(64, " ");
+  // Tipos 2 e 5: segundos zerados, tamanho do leiaute e CRC-16/KERMIT recalculado (nas linhas novas dá o mesmo).
+  if (tipo === 5 || tipo === 2) {
+    const tamanho = TAMANHO[tipo] - 4;
+    const campos = semSegundos(linha.slice(0, -4), 10).slice(0, tamanho).padEnd(tamanho, " ");
+    return campos + crc16Kermit(campos);
+  }
+  const tamanho = TAMANHO[tipo];
+  return tamanho ? linha.slice(0, tamanho).padEnd(tamanho, " ") : linha;
+}
+
 /** Monta o AFD inteiro (sem a assinatura .p7s). As linhas vêm em ordem de NSR. */
-export function montarAfd(empregador: Empregador, inpi: string, de: string, ate: string, registros: Array<{ tipo: number; linha: string }>, geracao = new Date()) {
+export function montarAfd(empregador: Empregador, inpi: string, de: string, ate: string, registros: Array<{ tipo: number; linha: string; rash?: string | null }>, geracao = new Date()) {
   const contagem: Record<number, number> = {};
   const linhas = [cabecalho(empregador, inpi, de, ate, geracao)];
   for (const registro of registros) {
     contagem[registro.tipo] = (contagem[registro.tipo] ?? 0) + 1;
-    const tamanho = TAMANHO[registro.tipo];
-    linhas.push(tamanho ? registro.linha.slice(0, tamanho).padEnd(tamanho, " ") : registro.linha);
+    linhas.push(linhaNoLeiaute(registro.tipo, registro.linha, registro.rash ?? null));
   }
   linhas.push(trailer(contagem), LINHA_ASSINATURA);
   return Buffer.from(linhas.join("\r\n") + "\r\n", "latin1");

@@ -5,12 +5,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { filtrar } from "../lib/busca";
 import { dataBr, dinheiro, haQuantoTempo, primeiroNome } from "../lib/formato";
-import { Alerta, Badge, CabecalhoPagina, Card, CardTitulo, Empty, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, botao, chave } from "../components/ui";
+import { Alerta, Badge, CabecalhoPagina, Card, CardTitulo, Empty, Field, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, botao, chave } from "../components/ui";
 
 type Linha = Record<string, string | number | null>;
 export type Acesso = { href: string; label: string };
 export type VagaLinha = { id: string; codigo: string | null; cargo: string | null; contrato: string | null; vagas: number | string | null; salario: string | null; cidade: string | null; periodo: string | null; situacao: string; dataabertura: string | null; aceita_medio?: boolean | null };
-type PainelDados = { empresa: string; cnpj: string; colaboradoresAtivos: number; vagasAbertas: number; contratos: number; batidasMes: number; pontoAtivo: boolean };
+type PainelDados = { empresa: string; cnpj: string; colaboradoresAtivos: number; vagasAbertas: number; contratos: number; batidasMes: number; pontoAtivo: boolean; responsavelPonto?: { nome: string } | null };
 
 const ICONES: Record<string, LucideIcon> = {
   "/colaboradores": Users,
@@ -86,7 +86,8 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
         ))}
       </section>
 
-      {!dados.pontoAtivo ? <LigarPonto /> : null}
+      {!dados.pontoAtivo ? <LigarPonto pedirResponsavel={!dados.responsavelPonto} /> : null}
+      {dados.pontoAtivo && dados.responsavelPonto === null ? <ResponsavelPonto /> : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {liberado("/vagas") ? (
@@ -426,11 +427,36 @@ function formatarValor(valor: string) {
 }
 
 /** Ponto desligado: a própria empresa liga. O menu do ponto aparece em seguida e ela já pode cadastrar colaboradores. */
-function LigarPonto() {
+/** CPF com máscara enquanto digita: 000.000.000-00. */
+function mascaraCpf(valor: string) {
+  const d = valor.replace(/\D/g, "").slice(0, 11);
+  return d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+}
+
+/** Nome e CPF do responsável da empresa: vão no AFD (Portaria 671) como responsável pelas inclusões no ponto. */
+function CamposResponsavel({ nome, cpf, aoMudar, erros }: { nome: string; cpf: string; aoMudar: (campo: "nome" | "cpf", valor: string) => void; erros?: Record<string, string> }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Nome do responsável pela empresa" erro={erros?.nomeResponsavel}>
+        <Input value={nome} autoComplete="name" onChange={(event) => aoMudar("nome", event.target.value)} />
+      </Field>
+      <Field label="CPF do responsável" erro={erros?.cpfResponsavel}>
+        <Input value={cpf} inputMode="numeric" onChange={(event) => aoMudar("cpf", mascaraCpf(event.target.value))} placeholder="000.000.000-00" />
+      </Field>
+    </div>
+  );
+}
+
+/** Ponto desligado: a própria empresa liga. O menu do ponto aparece em seguida e ela já pode cadastrar colaboradores. */
+function LigarPonto({ pedirResponsavel }: { pedirResponsavel: boolean }) {
   const queryClient = useQueryClient();
   const [confirmando, setConfirmando] = useState(false);
+  const [responsavel, setResponsavel] = useState({ nome: "", cpf: "" });
   const ligar = useMutation({
-    mutationFn: () => api<{ ativo: boolean }>("/api/v1/empresa/ponto/ativar", { method: "POST", body: "{}" }),
+    mutationFn: () => api<{ ativo: boolean }>("/api/v1/empresa/ponto/ativar", {
+      method: "POST",
+      body: JSON.stringify(pedirResponsavel ? { nomeResponsavel: responsavel.nome, cpfResponsavel: responsavel.cpf } : {}),
+    }),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["painel-empresa"] }),
@@ -438,24 +464,58 @@ function LigarPonto() {
       ]);
     },
   });
+  const erros = ligar.error instanceof ApiError ? ligar.error.campos : undefined;
   return (
-    <Card className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-orange-100 text-link"><Clock size={18} /></span>
-        <div className="grid min-w-0 gap-0.5">
-          <h2 className="text-base font-bold text-ink">Ponto eletrônico desligado</h2>
-          <p className="text-sm text-muted">Ligue para cadastrar colaboradores, montar as jornadas e acompanhar as batidas pelo app do ponto. Sem custo para quem usa os serviços da DNA Work.</p>
-          {ligar.isError ? <p className="text-sm font-semibold text-danger">{ligar.error instanceof ApiError ? ligar.error.message : "Não foi possível ligar o ponto. Tente de novo."}</p> : null}
+    <Card className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-orange-100 text-link"><Clock size={18} /></span>
+          <div className="grid min-w-0 gap-0.5">
+            <h2 className="text-base font-bold text-ink">Ponto eletrônico desligado</h2>
+            <p className="text-sm text-muted">Ligue para cadastrar colaboradores, montar as jornadas e acompanhar as batidas pelo app do ponto. Sem custo para quem usa os serviços da DNA Work.</p>
+          </div>
         </div>
+        {!confirmando ? <button type="button" className={botao("primary", "botao shrink-0")} onClick={() => setConfirmando(true)}>Ligar o ponto</button> : null}
       </div>
       {confirmando ? (
-        <div className="flex shrink-0 flex-wrap gap-2">
-          <button type="button" className={botao("secondary", "botao")} onClick={() => setConfirmando(false)} disabled={ligar.isPending}>Agora não</button>
-          <button type="button" className={botao("primary", "botao")} onClick={() => ligar.mutate()} disabled={ligar.isPending}>{ligar.isPending ? "Ligando..." : "Confirmar e ligar"}</button>
+        <div className="grid gap-3">
+          {pedirResponsavel ? (
+            <>
+              <p className="text-sm text-muted">Informe quem responde pela empresa. O nome e o CPF vão nos registros oficiais do ponto (AFD), como exige a Portaria 671.</p>
+              <CamposResponsavel nome={responsavel.nome} cpf={responsavel.cpf} erros={erros} aoMudar={(campo, valor) => setResponsavel((atual) => ({ ...atual, [campo]: valor }))} />
+            </>
+          ) : null}
+          {ligar.isError ? <p className="text-sm font-semibold text-danger">{ligar.error instanceof ApiError ? ligar.error.message : "Não foi possível ligar o ponto. Tente de novo."}</p> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={botao("secondary", "botao")} onClick={() => setConfirmando(false)} disabled={ligar.isPending}>Agora não</button>
+            <button type="button" className={botao("primary", "botao")} onClick={() => ligar.mutate()} disabled={ligar.isPending}>{ligar.isPending ? "Ligando..." : "Confirmar e ligar"}</button>
+          </div>
         </div>
-      ) : (
-        <button type="button" className={botao("primary", "botao shrink-0")} onClick={() => setConfirmando(true)}>Ligar o ponto</button>
-      )}
+      ) : null}
+    </Card>
+  );
+}
+
+/** Ponto ligado, mas sem o CPF do responsável: completa para os registros oficiais (AFD) saírem certos. */
+function ResponsavelPonto() {
+  const queryClient = useQueryClient();
+  const [responsavel, setResponsavel] = useState({ nome: "", cpf: "" });
+  const salvar = useMutation({
+    mutationFn: () => api("/api/v1/empresa/ponto/responsavel", { method: "POST", body: JSON.stringify({ nomeResponsavel: responsavel.nome, cpfResponsavel: responsavel.cpf }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["painel-empresa"] }),
+  });
+  const erros = salvar.error instanceof ApiError ? salvar.error.campos : undefined;
+  return (
+    <Card className="grid gap-3">
+      <div>
+        <h2 className="text-base font-bold text-ink">Complete o responsável pelo ponto</h2>
+        <p className="text-sm text-muted">Os registros oficiais do ponto (AFD) levam o nome e o CPF de quem responde pela empresa. Informe para eles saírem completos.</p>
+      </div>
+      <CamposResponsavel nome={responsavel.nome} cpf={responsavel.cpf} erros={erros} aoMudar={(campo, valor) => setResponsavel((atual) => ({ ...atual, [campo]: valor }))} />
+      {salvar.isError && !erros ? <p className="text-sm font-semibold text-danger">{salvar.error instanceof ApiError ? salvar.error.message : "Não foi possível salvar."}</p> : null}
+      <div className="flex justify-end">
+        <button type="button" className={botao("primary", "botao")} onClick={() => salvar.mutate()} disabled={salvar.isPending}>{salvar.isPending ? "Salvando..." : "Salvar"}</button>
+      </div>
     </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { DESENVOLVEDOR, LINHA_ASSINATURA } from "./afd.js";
+import { DESENVOLVEDOR, LINHA_ASSINATURA, textoLatin1 } from "./afd.js";
 
 /**
  * Arquivo Eletrônico de Jornada (AEJ) do programa de tratamento: Portaria MTP 671/2021, art. 83, com o leiaute "002"
@@ -25,7 +25,7 @@ export type MarcacaoAej = {
 export type AusenciaAej = { vinculo: number; tipo: 1 | 2 | 3 | 4; data: string; minutos?: number; movimento?: 1 | 2 };
 
 /** Texto livre: sem "|" nem quebra de linha, cortado no tamanho. */
-const livre = (valor: string | null | undefined, tamanho: number) => (valor ?? "").replace(/[\r\n|]+/g, " ").trim().slice(0, tamanho);
+const livre = (valor: string | null | undefined, tamanho: number) => textoLatin1(valor).replace(/\|+/g, " ").replace(/\s+/g, " ").trim().slice(0, tamanho);
 
 export function montarAej(dados: {
   empregador: { documento: string; razao: string };

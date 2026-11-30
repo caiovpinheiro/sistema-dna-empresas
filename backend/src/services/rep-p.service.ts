@@ -6,7 +6,8 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import type { Pool } from "pg";
 import type { EmpresaConfig } from "../config.js";
 import { montarAej, type AusenciaAej, type HorarioContratual, type MarcacaoAej } from "../lib/aej.js";
-import { dataHoraAfd, montarAfd, nomeDoAfd } from "../lib/afd.js";
+import { dataHoraAfd, dataReal, linhaNoLeiaute, montarAfd, nomeDoAfd } from "../lib/afd.js";
+import { agoraOficial } from "../lib/hora-legal.js";
 import { assinarDestacado, carregarCertificado, type Certificado } from "../lib/assinatura.js";
 import { AppError } from "../lib/errors.js";
 import type { PortalDadosService } from "./portal-dados.service.js";
@@ -17,7 +18,7 @@ export const DIAS_DE_COMPROVANTES = 7;
 
 /** Período do AEJ e do espelho: datas válidas e até um ano (o cálculo é por dia de cada pessoa). */
 function conferirPeriodo(de: string, ate: string) {
-  if (!DATA.test(de) || !DATA.test(ate) || de > ate) throw new AppError(422, "PERIODO_INVALIDO", "Escolha a data inicial e a final.");
+  if (!dataReal(de) || !dataReal(ate) || de > ate) throw new AppError(422, "PERIODO_INVALIDO", "Escolha a data inicial e a final.");
   if ((Date.parse(ate) - Date.parse(de)) / 86_400_000 > 370) throw new AppError(422, "PERIODO_LONGO", "Escolha um período de até um ano.");
 }
 
@@ -55,7 +56,7 @@ const DIA_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 class AssinadorPades extends Signer {
   constructor(private readonly certificado: Certificado) { super(); }
   async sign(conteudo: Buffer) {
-    return assinarDestacado(conteudo, this.certificado, new Date(), { pades: true });
+    return assinarDestacado(conteudo, this.certificado, agoraOficial(), { pades: true });
   }
 }
 
@@ -95,17 +96,18 @@ export class RepPService {
    * .p7s. O período usa a data de gravação dos registros.
    */
   async afd(empresaId: string, de: string, ate: string) {
-    if (!DATA.test(de) || !DATA.test(ate) || de > ate) throw new AppError(422, "PERIODO_INVALIDO", "Escolha a data inicial e a final.");
+    // AFD sem limite de período (a fiscalização pode pedir tudo), mas só com datas que existem.
+    if (!dataReal(de) || !dataReal(ate) || de > ate) throw new AppError(422, "PERIODO_INVALIDO", "Escolha a data inicial e a final.");
     const { certificado, inpi } = this.pronto();
     const empregador = await this.empregador(empresaId);
-    const registros = (await this.db.query<{ tipo: number; linha: string }>(`
-      select tipo, linha from dna_work.ponto_afd
+    const registros = (await this.db.query<{ tipo: number; linha: string; rash: string | null }>(`
+      select tipo, linha, rash from dna_work.ponto_afd
       where id_empresa = $1 and data between $2 and $3
       order by nsr, tipo
     `, [empresaId, de, ate])).rows;
-    const arquivo = montarAfd(empregador, inpi, de, ate, registros);
+    const arquivo = montarAfd(empregador, inpi, de, ate, registros, agoraOficial());
     const nome = nomeDoAfd(inpi, empregador.documento);
-    const zip = zipSync({ [nome]: arquivo, [`${nome}.p7s`]: assinarDestacado(arquivo, certificado) });
+    const zip = zipSync({ [nome]: arquivo, [`${nome}.p7s`]: assinarDestacado(arquivo, certificado, agoraOficial()) });
     return { nome: nome.replace(/\.txt$/, ".zip"), zip: Buffer.from(zip), registros: registros.length };
   }
 
@@ -131,39 +133,47 @@ export class RepPService {
   async marcacoesTratadas(idsColaborador: string[], de: string, ate: string) {
     type Linha = {
       id: number; id_colaborador: string; data: string; excluido: number | null;
-      entrada: string | null; entrada_editado: string | null; saida: string | null; saida_editado: string | null; data_saida: string | null;
+      entrada: string | null; entrada_editado: string | null; saida: string | null; saida_editado: string | null;
+      data_entrada: string | null; data_saida: string | null;
       just_entrada: string | null; just_saida: string | null; inclusao: string | null;
     };
     const linhas = (await this.db.query<Linha>(`
-      select t.id, t.id_colaborador, t.data, t.excluido, t.entrada, t.entrada_editado, t.saida, t.saida_editado, t.data_saida,
+      select t.id, t.id_colaborador, t.data, t.excluido, t.entrada, t.entrada_editado, t.saida, t.saida_editado, t.data_entrada, t.data_saida,
              (select j.texto from dna_work.justificativa j where j.id_ponto = t.id and j.tipo = 'entrada' and j.aceite = 1 order by j.id desc limit 1) as just_entrada,
              (select j.texto from dna_work.justificativa j where j.id_ponto = t.id and j.tipo = 'saida' and j.aceite = 1 order by j.id desc limit 1) as just_saida,
              (select i.motivo from dna_work.ponto_inclusao i where i.id_ponto = t.id and i.aceite = 1 order by i.id desc limit 1) as inclusao
       from dna_work.tabela_ponto t
       where t.id_colaborador = any($1) and t.data between $2 and $3
-      order by t.data, coalesce(nullif(btrim(t.entrada_editado), ''), t.entrada), t.id
     `, [idsColaborador, de.replaceAll("-", "/"), ate.replaceAll("-", "/")])).rows;
     const hhmm = (valor: string | null) => (/^\d{2}:\d{2}/.test(valor ?? "") ? valor!.slice(0, 5) : "");
-    const somarDia = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+    const iso = (valor: string | null) => { const d = (valor ?? "").replaceAll("/", "-"); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ""; };
+    const somarDia = (dia: string) => { const d = new Date(`${dia}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+    // Data real da entrada: a gravada pelo relógio; sem ela (incluída pela empresa), o dia da jornada.
+    const dataEntrada = (linha: Linha) => iso(linha.data_entrada) || iso(linha.data);
+    const chaveDeOrdem = (linha: Linha) => `${dataEntrada(linha)}T${hhmm(linha.entrada_editado) || hhmm(linha.entrada) || "99:99"}`;
+    // Em ordem real de horário dentro de cada jornada (a volta do intervalo depois da meia-noite vem depois das 22h).
+    linhas.sort((a, b) => a.id_colaborador.localeCompare(b.id_colaborador) || iso(a.data).localeCompare(iso(b.data)) || chaveDeOrdem(a).localeCompare(chaveDeOrdem(b)) || a.id - b.id);
     const porDia = new Map<string, number>();
     const saida: Array<{ data: string; idColaborador: string; quando: string; doRep: boolean; tipo: "E" | "S" | "D"; sequencia: number; fonte: "O" | "I"; motivo: string; ajustada: boolean }> = [];
     for (const linha of linhas) {
-      const dia = linha.data.replaceAll("/", "-");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) continue;
+      const dia = iso(linha.data);
+      if (!dia) continue;
       const chave = `${linha.id_colaborador}|${dia}`;
-      const sequencia = (porDia.get(chave) ?? 0) + 1;
-      porDia.set(chave, sequencia);
       const excluida = Number(linha.excluido) === 1;
+      // Linha excluída não abre par novo: as desconsideradas dela usam o número do próximo par válido.
+      const sequencia = (porDia.get(chave) ?? 0) + 1;
+      if (!excluida) porDia.set(chave, sequencia);
       const motivoInclusao = linha.inclusao || "";
+      const diaEntrada = dataEntrada(linha);
       const entradaAtual = hhmm(linha.entrada_editado) || hhmm(linha.entrada);
       for (const lado of ["entrada", "saida"] as const) {
         const original = hhmm(linha[lado]);
         const atual = hhmm(linha[`${lado}_editado`]) || original;
         // Saída antes da entrada é do dia seguinte (turno da noite); o sistema grava a data real quando tem.
-        const dataSaida = (linha.data_saida ?? "").replaceAll("/", "-");
-        const dataDe = (hora: string) => lado === "entrada" ? dia
-          : /^\d{4}-\d{2}-\d{2}$/.test(dataSaida) && original && hora === original ? dataSaida
-          : entradaAtual && hora < entradaAtual ? somarDia(dia) : dia;
+        const dataSaida = iso(linha.data_saida);
+        const dataDe = (hora: string) => lado === "entrada" ? diaEntrada
+          : dataSaida && original && hora === original ? dataSaida
+          : entradaAtual && hora < entradaAtual ? somarDia(diaEntrada) : diaEntrada;
         const tipo = lado === "entrada" ? "E" as const : "S" as const;
         const motivo = (lado === "entrada" ? linha.just_entrada : linha.just_saida) || motivoInclusao;
         const quando = (hora: string) => `${dataDe(hora)}T${hora}:00-0300`;
@@ -210,7 +220,10 @@ export class RepPService {
         if (dia.falta) ausencias.push({ vinculo, tipo: 2, data: dia.iso });
       }
       // Em ordem de horário (E1, S1, E2, S2...; a desconsiderada fica no horário em que foi marcada).
-      const tratadas = (await this.marcacoesTratadas(ids, de, ate)).sort((x, y) => x.quando.localeCompare(y.quando) || x.sequencia - y.sequencia);
+      // Só os dias do contrato (antes do início e depois do desligamento a pessoa não trabalhava aqui).
+      const tratadas = (await this.marcacoesTratadas(ids, de, ate))
+        .filter((m) => horarioDoDia.has(`${m.idColaborador}|${m.data}`))
+        .sort((x, y) => x.data.localeCompare(y.data) || x.sequencia - y.sequencia || x.quando.localeCompare(y.quando));
       for (const m of tratadas) {
         // Dia trabalhado sem horário contratual (folga ou feriado): usa o código "SEMHORARIO" (jornada 0).
         const horario = horarioDoDia.get(`${m.idColaborador}|${m.data}`);
@@ -219,11 +232,11 @@ export class RepPService {
       }
     }
     const arquivo = montarAej({
-      empregador, de, ate, geracao: dataHoraAfd(new Date()), inpi, emailDesenvolvedor: this.config.REP_P_EMAIL,
+      empregador, de, ate, geracao: dataHoraAfd(agoraOficial()), inpi, emailDesenvolvedor: this.config.REP_P_EMAIL,
       vinculos, horarios: [...horarios.values()], marcacoes, ausencias,
     });
     const nome = `AEJ${empregador.documento}${de.replaceAll("-", "")}${ate.replaceAll("-", "")}.txt`;
-    const zip = zipSync({ [nome]: arquivo, [`${nome}.p7s`]: assinarDestacado(arquivo, certificado) });
+    const zip = zipSync({ [nome]: arquivo, [`${nome}.p7s`]: assinarDestacado(arquivo, certificado, agoraOficial()) });
     return { nome: nome.replace(/\.txt$/, ".zip"), zip: Buffer.from(zip), vinculos: vinculos.length, marcacoes: marcacoes.length };
   }
 
@@ -247,7 +260,7 @@ export class RepPService {
     `, [idCandidato, empresaId])).rows[0];
     const br = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "-");
     const hm = (texto: string) => (texto || "").slice(0, 5);
-    const agora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date());
+    const agora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(agoraOficial());
 
     const pdf = await PDFDocument.create();
     pdf.setTitle(`Espelho de Ponto - ${textoPdf(relatorio.nome)}`);
@@ -277,7 +290,7 @@ export class RepPService {
         escrever(pagina, "Empregador:", 24, y, 8, negrito); escrever(pagina, `${empregador.razao} · ${doc}`, 90, y);
         y -= 12;
         escrever(pagina, "Trabalhador:", 24, y, 8, negrito);
-        escrever(pagina, `${relatorio.nome} · CPF ${formatarCpf(pessoa?.cpf ?? "")} · Admissão ${br(pessoa?.inicio)} · Cargo ${relatorio.cargo || "-"}`, 90, y);
+        escrever(pagina, `${relatorio.nome} · CPF ${formatarCpf(pessoa?.cpf ?? "")} · Admissão ${br(relatorio.inicioContrato || pessoa?.inicio)} · Cargo ${relatorio.cargo || "-"}`, 90, y);
         y -= 12;
         const horariosUsados = [...new Map(dias.filter((d) => d.horarioContratual).map((d) => [d.horarioContratual!.codigo, d.horarioContratual!])).values()];
         const descricao = horariosUsados.map((h) => {
@@ -286,6 +299,10 @@ export class RepPService {
         }).join("; ") || "-";
         escrever(pagina, "Jornada contratual:", 24, y, 8, negrito); escrever(pagina, descricao.slice(0, 160), 112, y);
         y -= 18;
+      } else {
+        // Nas páginas seguintes, quem é o trabalhador (a folha pode ser separada).
+        escrever(pagina, `${relatorio.nome} · CPF ${formatarCpf(pessoa?.cpf ?? "")}`, 24, y, 8, negrito);
+        y -= 16;
       }
       pagina.drawRectangle({ x: 20, y: y - 4, width: largura - 40, height: 15, color: rgb(0.94, 0.93, 0.97) });
       for (const coluna of colunas) escrever(pagina, coluna.titulo, coluna.x, y, 7.5, negrito);
@@ -299,7 +316,8 @@ export class RepPService {
     }
     for (const dia of dias) {
       const lista = (porDia.get(`${dia.idColaborador}|${dia.iso}`) ?? []).sort((a, b) => a.quando.localeCompare(b.quando) || a.sequencia - b.sequencia);
-      const textoMarcacoes = lista.map((m) => `${m.quando.slice(11, 16)}${m.fonte === "I" ? " I" : m.tipo === "D" ? " D" : ""}`).join("  ");
+      // "(+1)": a marcação é do dia seguinte (saída do turno da noite).
+      const textoMarcacoes = lista.map((m) => `${m.quando.slice(11, 16)}${m.quando.slice(0, 10) !== dia.iso ? "(+1)" : ""}${m.fonte === "I" ? " I" : m.tipo === "D" ? " D" : ""}`).join("  ");
       const linhasMarcacao: string[] = [];
       let atual = "";
       for (const parte of textoMarcacoes.split("  ")) {
@@ -317,7 +335,8 @@ export class RepPService {
       escrever(pagina, hm(dia.total), 600, y);
       escrever(pagina, dia.noturno ? hm(dia.noturno) : "-", 652, y);
       escrever(pagina, hm(dia.carga), 700, y);
-      escrever(pagina, dia.situacao || "", 748, y);
+      // Dia sem jornada prevista (folga, feriado) com marcações: deixa claro que houve trabalho fora da escala.
+      escrever(pagina, dia.situacao || (!h && lista.some((m) => m.tipo !== "D") ? "Sem jornada" : ""), 748, y);
       y -= alturaLinha;
       pagina.drawLine({ start: { x: 20, y: y + 7 }, end: { x: largura - 20, y: y + 7 }, thickness: 0.3, color: rgb(0.85, 0.85, 0.88) });
     }
@@ -329,7 +348,13 @@ export class RepPService {
       escrever(pagina, `Total trabalhado: ${horas(periodo.feitos)}   ·   Previsto: ${horas(periodo.previstos)}   ·   Saldo: ${horas(periodo.saldo)}   ·   Faltas: ${periodo.faltas}`, 24, y, 9, negrito);
       y -= 14;
     }
-    escrever(pagina, "O = marcação registrada no REP-P; I = marcação incluída pela empresa (com motivo); D = marcação desconsiderada pela empresa (com motivo).", 24, y, 7, normal, cinza);
+    // Pessoa reativada: os dias da contratação anterior aparecem acima, com os totais à parte (não somam no atual).
+    const anterior = relatorio.periodoAnterior as { feitos: number; previstos: number; saldo: number; faltas: number } | null | undefined;
+    if (anterior) {
+      escrever(pagina, `Contratação anterior, no mesmo período: trabalhado ${horas(anterior.feitos)} · previsto ${horas(anterior.previstos)} · saldo ${horas(anterior.saldo)} · faltas ${anterior.faltas} (não entra no saldo atual).`, 24, y, 8, normal);
+      y -= 12;
+    }
+    escrever(pagina, "O = marcação registrada no REP-P; I = marcação incluída pela empresa (com motivo); D = marcação desconsiderada pela empresa (com motivo); (+1) = dia seguinte.", 24, y, 7, normal, cinza);
     y -= 10;
     escrever(pagina, "Horas noturnas (22h às 5h) já contadas com a hora reduzida de 52min30s (CLT, art. 73), exceto estágio. Os motivos de cada ajuste estão no AEJ.", 24, y, 7, normal, cinza);
     // Rodapé com página e campo de ciência do trabalhador.
@@ -357,7 +382,7 @@ export class RepPService {
 
   /** Marcações recentes do colaborador (AFD tipo 7), da mais nova para a mais antiga, para baixar o comprovante. */
   async comprovantes(idColaborador: string) {
-    const desde = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.now() - DIAS_DE_COMPROVANTES * 86_400_000));
+    const desde = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date(agoraOficial().getTime() - DIAS_DE_COMPROVANTES * 86_400_000));
     const linhas = (await this.db.query<{ linha: string }>(`
       select linha from dna_work.ponto_afd
       where id_colaborador = $1 and tipo = 7 and data >= $2
@@ -375,9 +400,9 @@ export class RepPService {
    */
   async comprovantePdf(idColaborador: string, nsr: number) {
     const { certificado, inpi } = this.pronto();
-    type Linha = { linha: string; id_empresa: string; nome: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; cep: string | null };
+    type Linha = { linha: string; rash: string | null; id_empresa: string; nome: string | null; logradouro: string | null; numero: string | null; complemento: string | null; bairro: string | null; cidade: string | null; uf: string | null; cep: string | null };
     const registro = (await this.db.query<Linha>(`
-      select a.linha, a.id_empresa, c.nome, e.logradouro, e.numero, e.complemento, e.bairro, e.cidade, e.uf, e.cep
+      select a.linha, a.rash, a.id_empresa, c.nome, e.logradouro, e.numero, e.complemento, e.bairro, e.cidade, e.uf, e.cep
       from dna_work.ponto_afd a
       join dna_work.colaborador col on col.id_colaborador = a.id_colaborador
       join dna_work.candidato c on c.id_candidato = col.id_candidato
@@ -387,7 +412,8 @@ export class RepPService {
     `, [idColaborador, nsr])).rows[0];
     if (!registro) throw new AppError(404, "MARCACAO_NAO_ENCONTRADA", "Marcação não encontrada.");
     const empregador = await this.empregador(registro.id_empresa);
-    const m = lerMarcacao(registro.linha);
+    // Marcação do sistema antigo: data e hora no leiaute (sem segundos) e o hash guardado na coluna rash.
+    const m = lerMarcacao(linhaNoLeiaute(7, registro.linha, registro.rash));
     const local = [
       [registro.logradouro, registro.numero].filter(Boolean).join(", "),
       registro.complemento, registro.bairro,

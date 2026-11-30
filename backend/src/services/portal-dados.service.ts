@@ -1,6 +1,6 @@
 import { gravarEmpregado, gravarEmpregador, travarEmpresa } from "../lib/afd-registro.js";
 import crypto from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { AppError } from "../lib/errors.js";
 import { cpfValido, dataIsoValida, proximoId } from "../lib/validacao.js";
 import { problemaNasFerias, somarDias } from "../lib/ferias.js";
@@ -97,6 +97,19 @@ function minutosEntre(inicio: string, fim: string) {
  *   entre 4h e 6h, 15 min de intervalo (art. 71, §1º; a convenção só pode reduzir o de quem passa de 6h); 11h de
  *   descanso entre um dia e o seguinte (art. 66); um dia de descanso na semana (art. 67).
  */
+/** Há um intervalo de pelo menos 24 h entre o fim de um dia de trabalho e o início do próximo (semana circular)? */
+function temDescansoSemanal(dias: Array<{ trabalha: boolean; entrada: string; saida: string }>) {
+  const relogio = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+  const turnos = dias.map((dia, i) => (dia.trabalha ? { inicio: i * 1440 + relogio(dia.entrada), fim: i * 1440 + relogio(dia.entrada) + minutosEntre(dia.entrada, dia.saida) } : null))
+    .filter((turno): turno is { inicio: number; fim: number } => Boolean(turno));
+  if (turnos.length <= 1) return true;
+  return turnos.some((turno, i) => {
+    const proximo = turnos[(i + 1) % turnos.length];
+    const inicioProximo = proximo.inicio + (i + 1 === turnos.length ? 7 * 1440 : 0);
+    return inicioProximo - turno.fim >= 1440;
+  });
+}
+
 function regrasDaJornada(
   modalidade: "1" | "2",
   dias: Array<{ rotulo: string; trabalha: boolean; entrada: string; saida: string; pausa: boolean; refeicaoLivre: boolean; minutosRefeicao: number; saidaRefeicao: string; retornoRefeicao: string }>,
@@ -110,6 +123,16 @@ function regrasDaJornada(
       erros.push(`${dia.rotulo}: a refeição não pode ser maior que o expediente.`);
       continue;
     }
+    // Refeição com horário fixo precisa ficar dentro do expediente (antes da entrada ou depois da saída não é pausa).
+    if (dia.pausa && !dia.refeicaoLivre) {
+      const expediente = minutosEntre(dia.entrada, dia.saida);
+      const sai = minutosEntre(dia.entrada, dia.saidaRefeicao);
+      const volta = minutosEntre(dia.entrada, dia.retornoRefeicao);
+      if (sai <= 0 || volta <= sai || volta >= expediente) {
+        erros.push(`${dia.rotulo}: a refeição precisa ficar entre a entrada e a saída.`);
+        continue;
+      }
+    }
     const trabalhado = minutosEntre(dia.entrada, dia.saida) - intervalo;
     semana += trabalhado;
     if (intervalo > 120) avisos.push(`${dia.rotulo}: intervalo de refeição acima de 2 horas só vale com acordo escrito ou convenção coletiva (CLT, art. 71).`);
@@ -120,7 +143,7 @@ function regrasDaJornada(
     }
     if (trabalhado > 600) erros.push(`${dia.rotulo}: ${horas} de trabalho. Pela CLT o dia não pode passar de 10 horas (art. 59).`);
     else if (trabalhado > 480) avisos.push(`${dia.rotulo}: ${horas} de trabalho. Mais de 8 horas no dia só vale com acordo de compensação de horas (CLT, art. 59, §2º).`);
-    if (trabalhado > 360 && intervalo < 30) erros.push(`${dia.rotulo}: mais de 6 horas de trabalho exigem pelo menos 1 hora de intervalo para refeição (CLT, art. 71).`);
+    if (trabalhado > 360 && intervalo < 30) erros.push(`${dia.rotulo}: mais de 6 horas de trabalho exigem intervalo de 1 hora para refeição, ou de pelo menos 30 minutos com convenção ou acordo coletivo (CLT, arts. 71 e 611-A).`);
     else if (trabalhado > 360 && intervalo < 60) avisos.push(`${dia.rotulo}: intervalo menor que 1 hora só vale se a convenção ou o acordo coletivo permitir (CLT, art. 611-A, III).`);
     else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) erros.push(`${dia.rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
   }
@@ -143,7 +166,9 @@ function regrasDaJornada(
   const horasSemana = `${Math.floor(semana / 60)}h${semana % 60 ? String(semana % 60).padStart(2, "0") : ""}`;
   if (modalidade === "1" && semana > 1800) erros.push(`${horasSemana} por semana. Estágio pode ter no máximo 30 horas semanais (Lei 11.788/2008, art. 10).`);
   if (modalidade === "2" && semana > 2640) erros.push(`${horasSemana} por semana. Pela CLT o máximo é 44 horas semanais (Constituição, art. 7º, XIII).`);
-  if (modalidade === "2" && dias.every((dia) => dia.trabalha)) erros.push("Sem nenhum dia de folga. A pessoa precisa de um descanso semanal de 24 horas (CLT, art. 67).");
+  // Descanso semanal (CLT, art. 67): 24 horas seguidas sem trabalho em algum ponto da semana, contando a hora real
+  // da saída (turno da noite que termina no dia da folga encurta o descanso).
+  if (modalidade === "2" && !temDescansoSemanal(dias)) erros.push("Sem 24 horas seguidas de descanso na semana. A pessoa precisa de um descanso semanal de 24 horas (CLT, art. 67).");
   return { erros, avisos };
 }
 
@@ -579,11 +604,14 @@ export class PortalDadosService {
    * Inteligente (colaboradores, jornadas, feriados, relatório) e Colaborador › Consultar/Cadastrar. Fica gravado quem
    * ligou, quando e de onde (ponto_ativacao). Ligar de novo não faz nada.
    */
-  async ativarPonto(usuarioId: string, empresaId: string, origem: { ip: string; navegador: string | null }) {
+  async ativarPonto(usuarioId: string, empresaId: string, origem: { ip: string; navegador: string | null }, responsavel: { nome?: string; cpf?: string } = {}) {
     await this.garantir(usuarioId, empresaId);
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
+      // Sem CPF do responsável na empresa, ele é informado agora (vai no AFD tipo 2 e nas inclusões de empregados).
+      const atualResp = (await client.query<{ cpf: string | null }>("select cpf_responsavel as cpf from dna_work.empresa where id_empresa = $1", [empresaId])).rows[0]?.cpf ?? "";
+      if (!cpfValido(atualResp.replace(/\D/g, "")) || responsavel.cpf) await this.salvarResponsavelPonto(usuarioId, empresaId, responsavel, client);
       await client.query(`
         create table if not exists dna_work.ponto_ativacao (
           id serial primary key,
@@ -669,10 +697,11 @@ export class PortalDadosService {
             and replace(t.data, '-', '/') like to_char((current_timestamp at time zone 'America/Sao_Paulo'), 'YYYY/MM') || '/%'
         ) as batidas
     `, [empresaId]);
-    const empresa = await this.db.query<{ nome: string | null; cnpj: string | null; ponto: number | null }>(`
-      select coalesce(nome_fantasia, razao_social) as nome, cnpj, ponto
+    const empresa = await this.db.query<{ nome: string | null; cnpj: string | null; ponto: number | null; cpf_responsavel: string | null; responsavel: string | null }>(`
+      select coalesce(nome_fantasia, razao_social) as nome, cnpj, ponto, cpf_responsavel, responsavel
       from dna_work.empresa where id_empresa = $1
     `, [empresaId]);
+    const cpfResponsavel = (empresa.rows[0]?.cpf_responsavel ?? "").replace(/\D/g, "");
     return {
       empresa: empresa.rows[0]?.nome ?? "",
       cnpj: empresa.rows[0]?.cnpj ?? "",
@@ -681,7 +710,23 @@ export class PortalDadosService {
       contratos: Number(contagem.rows[0]?.contratos ?? 0),
       batidasMes: Number(contagem.rows[0]?.batidas ?? 0),
       pontoAtivo: Number(empresa.rows[0]?.ponto) === 1,
+      // O AFD leva o CPF do responsável da empresa (tipos 2 e 5): sem ele, a tela pede antes de ligar o ponto.
+      responsavelPonto: cpfValido(cpfResponsavel) ? { nome: empresa.rows[0]?.responsavel ?? "" } : null,
     };
+  }
+
+  /** Nome e CPF do responsável da empresa (vão no AFD como responsável pelas inclusões). */
+  async salvarResponsavelPonto(usuarioId: string, empresaId: string, body: { nome?: string; cpf?: string }, client?: PoolClient) {
+    await this.garantir(usuarioId, empresaId);
+    const nome = (body.nome ?? "").trim().replace(/\s+/g, " ").slice(0, 255);
+    const cpf = (body.cpf ?? "").replace(/\D/g, "");
+    const campos: Record<string, string> = {};
+    if (nome.length < 5 || !nome.includes(" ")) campos.nomeResponsavel = "Informe o nome completo do responsável.";
+    if (cpf.length !== 11 || !cpfValido(cpf)) campos.cpfResponsavel = "Informe um CPF válido.";
+    const primeiro = Object.values(campos)[0];
+    if (primeiro) throw new AppError(422, "VALIDACAO", primeiro, campos);
+    await (client ?? this.db).query("update dna_work.empresa set responsavel = $2, cpf_responsavel = $3 where id_empresa = $1", [empresaId, nome, cpf]);
+    return { nome };
   }
 
   async colaboradores(usuarioId: string, empresaId: string, busca: string, status = "todos") {
@@ -857,7 +902,8 @@ export class PortalDadosService {
     if (!dia) throw new AppError(422, "VALIDACAO", "Informe o último dia de trabalho.", { ultimoDia: "Informe o último dia de trabalho." });
     if (dia > hoje) throw new AppError(422, "VALIDACAO", "O último dia de trabalho não pode ser no futuro.", { ultimoDia: "Use hoje ou uma data passada." });
     const inicio = (await this.db.query<{ inicio: string | null }>("select replace(data_inicio, '/', '-') as inicio from dna_work.colaborador where id_colaborador = $1", [atual.id_colaborador])).rows[0]?.inicio;
-    if (inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) && dia < inicio) {
+    // Contrato que ainda não começou pode ser desligado hoje (contratação cancelada antes do início).
+    if (inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) && dia < inicio && inicio <= hoje) {
       throw new AppError(422, "VALIDACAO", "O último dia não pode ser antes do início do contrato.", { ultimoDia: "Antes do início do contrato." });
     }
     const client = await this.db.connect();
@@ -1453,7 +1499,8 @@ export class PortalDadosService {
       throw new AppError(409, "PONTO_DESLIGADO", "Ligue o ponto eletrônico no início do portal antes de cadastrar colaboradores.");
     }
     const nome = body.nome?.trim() ?? "";
-    const cpf = (body.cpf ?? "").replace(/\D/g, "").slice(0, 11);
+    // CPF com mais de 11 números é recusado (antes era cortado e um número a mais passava).
+    const cpf = (body.cpf ?? "").replace(/\D/g, "");
     const cargo = (body.cargo ?? "").trim().slice(0, 255);
     if (nome.length < 2) throw new AppError(422, "NOME_CURTO", "Informe o nome do colaborador.");
     if (cpf.length !== 11) throw new AppError(422, "CPF_INVALIDO", "Informe o CPF com 11 números.", { cpf: "Informe o CPF com 11 números." });
@@ -1529,6 +1576,7 @@ export class PortalDadosService {
           }
         }
       }
+      let nomeNoAfd = nome;
       if (!existente.rows[0]) {
         await client.query(`
           insert into dna_work.candidato (id_candidato, nome, cpf, email, celular, datacadastro, id_empresa, colaborador)
@@ -1537,10 +1585,15 @@ export class PortalDadosService {
       } else {
         // Candidato já existente (desligado daqui ou de outra empresa, ou vindo da base da DNA): passa a ser colaborador
         // desta empresa, como o interno faz na contratação (o login do ponto exige candidato.id_empresa = empresa).
+        // Na reativação daqui, o nome informado agora vale também no cadastro (o AFD e o espelho usam o mesmo nome).
+        const reativando = body.reativar === "1";
         await client.query(
-          "update dna_work.candidato set colaborador = 1, id_empresa = $2 where id_candidato = $1",
-          [idCandidato, empresaId],
+          `update dna_work.candidato set colaborador = 1, id_empresa = $2${reativando ? ", nome = $3" : ""} where id_candidato = $1`,
+          reativando ? [idCandidato, empresaId, nome] : [idCandidato, empresaId],
         );
+        if (!reativando) {
+          nomeNoAfd = (await client.query<{ nome: string | null }>("select nome from dna_work.candidato where id_candidato = $1", [idCandidato])).rows[0]?.nome || nome;
+        }
       }
       const idColaborador = crypto.randomUUID();
       await client.query(`
@@ -1558,7 +1611,7 @@ export class PortalDadosService {
       await gravarSenha(client, idCandidato, senha, true);
       // AFD tipo 5 "I": a pessoa entra no REP (cada passagem, inclusive a reativação, é uma inclusão).
       await travarEmpresa(client, empresaId);
-      await gravarEmpregado(client, { idEmpresa: empresaId, idColaborador, operacao: "I", cpf, nome });
+      await gravarEmpregado(client, { idEmpresa: empresaId, idColaborador, operacao: "I", cpf, nome: nomeNoAfd });
       await client.query("COMMIT");
       return { id: idColaborador };
     } catch (error) {
@@ -2149,7 +2202,8 @@ export class PortalDadosService {
       const saldo = gravado ?? { texto: relogio(Math.abs(saldoDoDia)), negativo: saldoDoDia < 0 };
       // Horário contratual do dia (AEJ registro 04 e espelho, Portaria 671 arts. 83 e 84): o código é o próprio horário
       // ("0800120013001700") e a duração já tem a hora noturna reduzida.
-      const contratual = carga ? horarioDaCarga(carga) : null;
+      // Feriado, folga, férias e atestado não têm jornada prevista: o dia sai sem horário contratual.
+      const contratual = carga && contaCarga ? horarioDaCarga(carga) : null;
       const horarioContratual = contratual ? (() => {
         const pares = contratual.pausa && !contratual.refeicaoLivre
           ? [contratual.entrada, contratual.saidaRefeicao, contratual.retornoRefeicao, contratual.saida]

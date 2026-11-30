@@ -18,8 +18,11 @@ export async function proximoNsr(client: PoolClient, idEmpresa: string, dataIso:
     returning nsr
   `, [idEmpresa]);
   if (atualizado.rows[0]) return atualizado.rows[0].nsr;
-  await client.query("insert into dna_work.ponto_nsr (id_empresa, nsr, data_inicial) values ($1, 1, $2)", [idEmpresa, dataIso]);
-  return 1;
+  // Sem contador, mas com registros antigos (o sistema anterior gravou sem contador): continua depois do maior NSR.
+  const maior = (await client.query<{ nsr: number | null }>("select max(nsr) as nsr from dna_work.ponto_afd where id_empresa = $1", [idEmpresa])).rows[0]?.nsr ?? 0;
+  const nsr = Number(maior) + 1;
+  await client.query("insert into dna_work.ponto_nsr (id_empresa, nsr, data_inicial) values ($1, $2, $3)", [idEmpresa, nsr, dataIso]);
+  return nsr;
 }
 
 /** Data de hoje em Brasília, "AAAA-MM-DD" (a coluna data de ponto_afd). */

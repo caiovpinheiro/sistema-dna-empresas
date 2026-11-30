@@ -120,6 +120,21 @@ export function PontoPage() {
   }, []);
 
   if (painel.isLoading) return <div className="grid min-h-dvh place-items-center bg-app px-4 text-sm text-muted">Carregando relógio…</div>;
+  // Desligado há até 48 horas: só baixa os comprovantes das suas marcações (Portaria 671, art. 80).
+  if (painel.error instanceof ApiError && painel.error.code === "SOMENTE_COMPROVANTES") {
+    return (
+      <div className="min-h-dvh bg-app px-4 py-6">
+        <div className="mx-auto grid max-w-xl gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <DnaWorkLogo altura={18} />
+            <Button type="button" variant="secondary" onClick={() => sair.mutate()}>Sair</Button>
+          </div>
+          <Alerta tom="info">{painel.error.message} O acesso fica liberado por 48 horas depois do último dia de trabalho.</Alerta>
+          <Comprovantes />
+        </div>
+      </div>
+    );
+  }
   if (painel.isError || !painel.data) return <PontoLoginPage />;
   const dados = painel.data.data;
   const titulo = dados.acao === "saida" ? "Saída" : "Entrada";
