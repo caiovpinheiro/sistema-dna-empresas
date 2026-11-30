@@ -72,7 +72,8 @@ const horas = (total: number) => `${Math.floor(total / 60)}h${total % 60 ? `${St
 /**
  * As mesmas regras da lei que o servidor confere (erro não deixa salvar; aviso depende de acordo ou convenção):
  * estágio até 6h/dia e 30h/semana (Lei 11.788, art. 10); CLT até 44h/semana, mais de 8h no dia só com compensação e
- * nunca acima de 10h, intervalo de 1h acima de 6h (30 min com convenção), 15 min entre 4h e 6h, uma folga na semana.
+ * nunca acima de 10h, intervalo de 1h acima de 6h (30 min com convenção), 15 min entre 4h e 6h, 11h de descanso entre
+ * um dia e o seguinte (art. 66), uma folga na semana.
  */
 function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
   const erros: string[] = [];
@@ -100,7 +101,18 @@ function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
     else if (trabalhado > 480) avisos.push(`${rotulo}: ${horas(trabalhado)} de trabalho. Mais de 8 horas no dia só vale com acordo de compensação de horas (CLT, art. 59, §2º).`);
     if (trabalhado > 360 && intervalo < 30) erros.push(`${rotulo}: mais de 6 horas de trabalho exigem pelo menos 1 hora de intervalo para refeição (CLT, art. 71).`);
     else if (trabalhado > 360 && intervalo < 60) avisos.push(`${rotulo}: intervalo menor que 1 hora só vale se a convenção ou o acordo coletivo permitir (CLT, art. 611-A, III).`);
-    else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) avisos.push(`${rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
+    else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) erros.push(`${rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
+  }
+  if (modalidade === "2") {
+    // Interjornada: da saída de um dia à entrada do seguinte (domingo vira segunda), contando da meia-noite de hoje.
+    DIAS.forEach(([chave, rotulo], i) => {
+      const [chaveSeguinte, rotuloSeguinte] = DIAS[(i + 1) % DIAS.length];
+      const dia = dias[chave];
+      const seguinte = dias[chaveSeguinte];
+      if (!dia.trabalha || !seguinte.trabalha || !dia.entrada || !dia.saida || !seguinte.entrada) return;
+      const descanso = 24 * 60 + minutos(seguinte.entrada) - (minutos(dia.entrada) + entre(dia.entrada, dia.saida));
+      if (descanso < 660) erros.push(`${rotulo} para ${rotuloSeguinte}: só ${horas(descanso)} de descanso entre a saída e a entrada. A CLT exige pelo menos 11 horas (art. 66).`);
+    });
   }
   if (modalidade === "1" && semana > 1800) erros.push(`${horas(semana)} por semana. Estágio pode ter no máximo 30 horas semanais (Lei 11.788/2008, art. 10).`);
   if (modalidade === "2" && semana > 2640) erros.push(`${horas(semana)} por semana. Pela CLT o máximo é 44 horas semanais (Constituição, art. 7º, XIII).`);

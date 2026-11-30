@@ -1,3 +1,4 @@
+import { gravarEmpregado, gravarEmpregador, travarEmpresa } from "../lib/afd-registro.js";
 import crypto from "node:crypto";
 import type { Pool } from "pg";
 import { AppError } from "../lib/errors.js";
@@ -28,6 +29,13 @@ function tipoDaJornada(entrada: string, saida: string): "Diurno" | "Noturno" {
 }
 
 /** Dias da semana: chave do formulário/carga_horaria, coluna 1/0 em ponto_turno_base e rótulo curto. */
+// Páginas do ponto que a empresa recebe ao ligar o ponto (ids do menu antigo): Ponto Inteligente (31) com Colaboradores
+// (140: 55, 56), Escalas e Carga horária = Jornadas (162, 163: 62–65), Feriados (193: 77, 78), Relatórios (196: 82) e,
+// em Departamento Pessoal, Colaborador (194: 79 Consultar, 81 Cadastrar).
+const PONTO_MENU = [31];
+const PONTO_SUB1 = [140, 162, 163, 193, 196, 194];
+const PONTO_SUB2 = [55, 56, 62, 63, 64, 65, 77, 78, 82, 79, 81];
+
 const DIAS_SEMANA = [
   { chave: "segunda", coluna: "segunda_feira", rotulo: "Seg" },
   { chave: "terca", coluna: "terca_feira", rotulo: "Ter" },
@@ -86,7 +94,8 @@ function minutosEntre(inicio: string, fim: string) {
  * - Estágio (Lei 11.788/2008, art. 10): até 6h por dia e 30h por semana.
  * - CLT: até 44h por semana (CF, art. 7º, XIII); dia acima de 8h só com acordo de compensação e nunca acima de 10h
  *   (art. 59); mais de 6h exige intervalo de 1h, que convenção coletiva pode reduzir até 30 min (arts. 71 e 611-A, III);
- *   entre 4h e 6h, 15 min de intervalo (art. 71, §1º); um dia de descanso na semana (art. 67).
+ *   entre 4h e 6h, 15 min de intervalo (art. 71, §1º; a convenção só pode reduzir o de quem passa de 6h); 11h de
+ *   descanso entre um dia e o seguinte (art. 66); um dia de descanso na semana (art. 67).
  */
 function regrasDaJornada(
   modalidade: "1" | "2",
@@ -113,7 +122,23 @@ function regrasDaJornada(
     else if (trabalhado > 480) avisos.push(`${dia.rotulo}: ${horas} de trabalho. Mais de 8 horas no dia só vale com acordo de compensação de horas (CLT, art. 59, §2º).`);
     if (trabalhado > 360 && intervalo < 30) erros.push(`${dia.rotulo}: mais de 6 horas de trabalho exigem pelo menos 1 hora de intervalo para refeição (CLT, art. 71).`);
     else if (trabalhado > 360 && intervalo < 60) avisos.push(`${dia.rotulo}: intervalo menor que 1 hora só vale se a convenção ou o acordo coletivo permitir (CLT, art. 611-A, III).`);
-    else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) avisos.push(`${dia.rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
+    else if (trabalhado > 240 && trabalhado <= 360 && intervalo < 15) erros.push(`${dia.rotulo}: entre 4 e 6 horas de trabalho, a lei exige 15 minutos de intervalo (CLT, art. 71, §1º).`);
+  }
+  if (modalidade === "2") {
+    // Interjornada: da saída de um dia à entrada do dia seguinte (domingo vira segunda), pelo menos 11 horas.
+    dias.forEach((dia, i) => {
+      const seguinte = dias[(i + 1) % dias.length];
+      if (!dia.trabalha || !seguinte.trabalha) return;
+      // Contando da meia-noite de hoje: a saída é a entrada mais o expediente (pode passar da meia-noite) e a entrada
+      // de amanhã fica 24h à frente.
+      const relogio = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+      const saida = relogio(dia.entrada) + minutosEntre(dia.entrada, dia.saida);
+      const descanso = 24 * 60 + relogio(seguinte.entrada) - saida;
+      if (descanso < 660) {
+        const texto = `${Math.floor(descanso / 60)}h${descanso % 60 ? String(descanso % 60).padStart(2, "0") : ""}`;
+        erros.push(`${dia.rotulo} para ${seguinte.rotulo}: só ${texto} de descanso entre a saída e a entrada. A CLT exige pelo menos 11 horas (art. 66).`);
+      }
+    });
   }
   const horasSemana = `${Math.floor(semana / 60)}h${semana % 60 ? String(semana % 60).padStart(2, "0") : ""}`;
   if (modalidade === "1" && semana > 1800) erros.push(`${horasSemana} por semana. Estágio pode ter no máximo 30 horas semanais (Lei 11.788/2008, art. 10).`);
@@ -549,6 +574,73 @@ export class PortalDadosService {
     private readonly avisar: (mensagem: string, dados?: Record<string, unknown>) => void = () => undefined,
   ) {}
 
+  /**
+   * A empresa liga o próprio ponto (botão no início). Junto vêm as páginas do ponto no menu do login da empresa: Ponto
+   * Inteligente (colaboradores, jornadas, feriados, relatório) e Colaborador › Consultar/Cadastrar. Fica gravado quem
+   * ligou, quando e de onde (ponto_ativacao). Ligar de novo não faz nada.
+   */
+  async ativarPonto(usuarioId: string, empresaId: string, origem: { ip: string; navegador: string | null }) {
+    await this.garantir(usuarioId, empresaId);
+    const client = await this.db.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`
+        create table if not exists dna_work.ponto_ativacao (
+          id serial primary key,
+          id_empresa varchar(40) not null,
+          id_usuario varchar(40) not null,
+          ip varchar(64),
+          navegador varchar(512),
+          ativado_em timestamptz not null default now()
+        )
+      `);
+      const atual = await client.query<{ ponto: number | null }>(
+        "select ponto from dna_work.empresa where id_empresa = $1 for update",
+        [empresaId],
+      );
+      if (!atual.rows[0]) throw new AppError(404, "EMPRESA_NAO_ENCONTRADA", "Empresa não encontrada.");
+      if (Number(atual.rows[0].ponto) === 1) {
+        await client.query("ROLLBACK");
+        return { ativo: true, jaEstava: true };
+      }
+      await client.query("update dna_work.empresa set ponto = 1 where id_empresa = $1", [empresaId]);
+      // AFD tipo 2: a empresa entra no REP-P com CNPJ, razão social e local.
+      await travarEmpresa(client, empresaId);
+      await gravarEmpregador(client, empresaId);
+      const usuarios = (await client.query<{ id: string }>(`
+        select id_u as id from dna_work.usuario_empresa where empresa_u = $1
+        union
+        select id_usuario from dna_work.vinculo_empresa_usuario where id_empresa = $1
+      `, [empresaId])).rows.map((linha) => linha.id);
+      const juntar = (atual: string | null, novos: number[]) => {
+        const ids = new Set((atual ?? "").split("%").map((id) => id.trim()).filter(Boolean));
+        for (const id of novos) ids.add(String(id));
+        return [...ids].join("%");
+      };
+      const paginas = await client.query<{ id_usuario: string; menu: string | null; sub1: string | null; sub2: string | null }>(
+        "select id_usuario, menu, sub1, sub2 from dna_work.paginas_usuario_empresa where id_usuario = any($1::varchar[]) for update",
+        [usuarios],
+      );
+      for (const linha of paginas.rows) {
+        await client.query(
+          "update dna_work.paginas_usuario_empresa set menu = $2, sub1 = $3, sub2 = $4 where id_usuario = $1",
+          [linha.id_usuario, juntar(linha.menu, PONTO_MENU), juntar(linha.sub1, PONTO_SUB1), juntar(linha.sub2, PONTO_SUB2)],
+        );
+      }
+      await client.query(
+        "insert into dna_work.ponto_ativacao (id_empresa, id_usuario, ip, navegador) values ($1, $2, $3, $4)",
+        [empresaId, usuarioId, origem.ip, origem.navegador?.slice(0, 512) || null],
+      );
+      await client.query("COMMIT");
+      return { ativo: true, jaEstava: false };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async painel(usuarioId: string, empresaId: string) {
     await this.garantir(usuarioId, empresaId);
     const contagem = await this.db.query<{ ativos: string; vagas: string; contratos: string; batidas: string }>(`
@@ -771,6 +863,16 @@ export class PortalDadosService {
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
+      // AFD tipo 5 "E": a pessoa sai do REP. Só quem ainda estava ativo (desligar de novo não grava outra exclusão).
+      const saindo = (await client.query<{ id_colaborador: string; cpf: string | null; nome: string | null }>(`
+        select col.id_colaborador, c.cpf, c.nome
+        from dna_work.colaborador col join dna_work.candidato c on c.id_candidato = col.id_candidato
+        where col.id_candidato = $1 and col.id_empresa = $2 and coalesce(col.status_colaborador, 1) = 1
+      `, [idCandidato, empresaId])).rows;
+      if (saindo.length) await travarEmpresa(client, empresaId);
+      for (const pessoa of saindo) {
+        await gravarEmpregado(client, { idEmpresa: empresaId, idColaborador: pessoa.id_colaborador, operacao: "E", cpf: pessoa.cpf ?? "", nome: pessoa.nome ?? "" });
+      }
       // Só a passagem ativa ganha a data; contratos já encerrados ficam com a deles.
       await client.query(
         `update dna_work.colaborador set status_colaborador = 0, status_ponto = 0,
@@ -1345,6 +1447,11 @@ export class PortalDadosService {
 
   async salvarColaborador(usuarioId: string, empresaId: string, body: Record<string, string>) {
     await this.garantir(usuarioId, empresaId);
+    // O cadastro pelo portal é o do ponto (jornada e senha do app): só com o ponto ligado.
+    const ponto = await this.db.query<{ ponto: number | null }>("select ponto from dna_work.empresa where id_empresa = $1", [empresaId]);
+    if (Number(ponto.rows[0]?.ponto) !== 1) {
+      throw new AppError(409, "PONTO_DESLIGADO", "Ligue o ponto eletrônico no início do portal antes de cadastrar colaboradores.");
+    }
     const nome = body.nome?.trim() ?? "";
     const cpf = (body.cpf ?? "").replace(/\D/g, "").slice(0, 11);
     const cargo = (body.cargo ?? "").trim().slice(0, 255);
@@ -1404,6 +1511,23 @@ export class PortalDadosService {
         if (daqui.length && body.reativar !== "1") {
           throw new AppError(409, "COLABORADOR_DESLIGADO", "Esta pessoa já trabalhou aqui e está desligada.");
         }
+        if (daqui.length) {
+          // A nova passagem começa depois do fim da anterior: o último dia de trabalho ou, nas antigas sem essa data, a
+          // última batida. Senão os dois contratos se sobrepõem e o mesmo dia entra no ponto das duas passagens.
+          const fim = (await client.query<{ fim: string | null }>(`
+            select greatest(
+              max(col.data_desligamento) filter (where col.data_desligamento ~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}$'),
+              max(tp.data) filter (where tp.data ~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}$' and coalesce(tp.excluido, 0) = 0)
+            ) as fim
+            from dna_work.colaborador col
+            left join dna_work.tabela_ponto tp on tp.id_colaborador = col.id_colaborador
+            where col.id_candidato = $1 and col.id_empresa = $2
+          `, [idCandidato, empresaId])).rows[0]?.fim;
+          if (fim && inicio <= fim) {
+            const [ano, mes, dia] = fim.split("/");
+            throw new AppError(422, "INICIO_SOBREPOSTO", `A nova contratação precisa começar depois de ${dia}/${mes}/${ano}, o último dia da anterior.`, { inicio: `Use uma data depois de ${dia}/${mes}/${ano}.` });
+          }
+        }
       }
       if (!existente.rows[0]) {
         await client.query(`
@@ -1432,6 +1556,9 @@ export class PortalDadosService {
       // Os dias e horários de trabalho entram junto com o cadastro: sem eles o ponto trata todo dia como folga.
       await this.aplicarJornada(client, idColaborador, empresaId, body.jornada ?? "");
       await gravarSenha(client, idCandidato, senha, true);
+      // AFD tipo 5 "I": a pessoa entra no REP (cada passagem, inclusive a reativação, é uma inclusão).
+      await travarEmpresa(client, empresaId);
+      await gravarEmpregado(client, { idEmpresa: empresaId, idColaborador, operacao: "I", cpf, nome });
       await client.query("COMMIT");
       return { id: idColaborador };
     } catch (error) {
@@ -1801,6 +1928,11 @@ export class PortalDadosService {
     return { ...relatorio, total };
   }
 
+  /** O relatório da pessoa sem conferir login (para o AEJ e o espelho, gerados pelo servidor já autorizado). */
+  relatorioParaArquivos(empresaId: string, idCandidato: string, de: string, ate: string) {
+    return this.montarRelatorioPonto(empresaId, idCandidato, de, ate);
+  }
+
   private async montarRelatorioPonto(empresaId: string, idCandidato: string, de?: string, ate?: string) {
     const pessoa = await this.db.query<{
       id_colaborador: string; nome: string | null; cargo: string | null; banco_horas: string | null; modalidade: string | null; ativo: boolean;
@@ -2015,6 +2147,20 @@ export class PortalDadosService {
           : segundosFeitos - segundosCarga;
       const saldoDoDia = paraMinutos(saldoSegundos);
       const saldo = gravado ?? { texto: relogio(Math.abs(saldoDoDia)), negativo: saldoDoDia < 0 };
+      // Horário contratual do dia (AEJ registro 04 e espelho, Portaria 671 arts. 83 e 84): o código é o próprio horário
+      // ("0800120013001700") e a duração já tem a hora noturna reduzida.
+      const contratual = carga ? horarioDaCarga(carga) : null;
+      const horarioContratual = contratual ? (() => {
+        const pares = contratual.pausa && !contratual.refeicaoLivre
+          ? [contratual.entrada, contratual.saidaRefeicao, contratual.retornoRefeicao, contratual.saida]
+          : [contratual.entrada, contratual.saida];
+        return {
+          codigo: pares.map((hora) => hora.replace(":", "")).join(""),
+          minutos: paraMinutos(minutosDaCarga(carga) * 60 + reduzida(segundosNoturnos(trechosDaCarga(carga)))),
+          pares,
+          refeicao: contratual.refeicaoLivre ? contratual.duracaoRefeicao : "",
+        };
+      })() : null;
       return {
         data: `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`,
         dia: nomes[indice],
@@ -2049,6 +2195,9 @@ export class PortalDadosService {
         alertaAlmoco: alertaDoAlmoco(batidas),
         falta: situacao === "Faltou",
         atestado,
+        iso,
+        idColaborador: id,
+        horarioContratual,
       };
     });
     return {
@@ -2306,21 +2455,6 @@ export class PortalDadosService {
     return rows.rows;
   }
 
-  async avaliacoes(usuarioId: string, empresaId: string) {
-    await this.garantir(usuarioId, empresaId);
-    const rows = await this.db.query(`
-      select a.id, c.nome, a.ciclo, a.area, a.data,
-             case when a.completou_ciclo = '1' then 'Concluída' else 'Em aberto' end as situacao
-      from dna_work.avaliacao_desepenho a
-      join dna_work.colaborador col on col.id_colaborador = a.id_colaborador
-      left join dna_work.candidato c on c.id_candidato = col.id_candidato
-      where col.id_empresa = $1
-      order by a.data desc nulls last
-      limit 200
-    `, [empresaId]);
-    return rows.rows;
-  }
-
   async holerites(usuarioId: string, empresaId: string) {
     await this.garantir(usuarioId, empresaId);
     const rows = await this.db.query(`
@@ -2356,7 +2490,6 @@ export class PortalDadosService {
     if (tipo === "encaminhamento") return this.detalheEncaminhamento(empresaId, id);
     if (tipo === "documento" || tipo === "seguro") return this.detalheContrato(empresaId, id, tipo);
     if (tipo === "calendario") return this.detalheCalendario(empresaId, id);
-    if (tipo === "avaliacao") return this.detalheAvaliacao(empresaId, id);
     return null;
   }
 
@@ -2678,25 +2811,6 @@ export class PortalDadosService {
     return ficha(linha.nome, linha.cargo, [
       ["Compromisso", linha.nome], ["Vaga", linha.cargo], ["Data", linha.data], ["Início", linha.inicio],
       ["Término", linha.termino], ["Endereço", linha.endereco], ["Link", linha.link], ["Tipo", linha.tipo],
-    ]);
-  }
-
-  private async detalheAvaliacao(empresaId: string, id: string) {
-    const rows = await this.db.query(`
-      select c.nome, a.ciclo, a.area, a.sub_area, a.dimensao, a.nivel, a.data,
-             a.respondido_empresa, a.respondido_colaborador, a.completou_ciclo
-      from dna_work.avaliacao_desepenho a
-      join dna_work.colaborador col on col.id_colaborador = a.id_colaborador
-      left join dna_work.candidato c on c.id_candidato = col.id_candidato
-      where a.id::text = $1 and col.id_empresa = $2
-    `, [id, empresaId]);
-    const linha = rows.rows[0];
-    if (!linha) return null;
-    return ficha(linha.nome, linha.ciclo, [
-      ["Colaborador", linha.nome], ["Ciclo", linha.ciclo], ["Área", linha.area], ["Subárea", linha.sub_area],
-      ["Dimensão", linha.dimensao], ["Nível", linha.nivel], ["Data", linha.data],
-      ["Resposta da empresa", linha.respondido_empresa], ["Resposta do colaborador", linha.respondido_colaborador],
-      ["Situação", linha.completou_ciclo === "1" ? "Concluída" : "Em aberto"],
     ]);
   }
 

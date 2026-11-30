@@ -21,6 +21,23 @@ let gestaoDoPonto = false;
 export function usarGestaoDoPonto() {
   gestaoDoPonto = true;
 }
+export const ehGestaoDoPonto = () => gestaoDoPonto;
+
+/** Baixa um arquivo da API (ex.: AFD em .zip). Erro vem no JSON de sempre e vira ApiError. */
+export async function baixar(caminho: string, nomePadrao: string) {
+  const response = await fetch(caminho, { credentials: "include" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: { code: string; message: string } } | null;
+    throw new ApiError(response.status, body?.error?.code ?? "ERRO", body?.error?.message ?? "Não foi possível baixar o arquivo.");
+  }
+  const nome = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? nomePadrao;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export async function api<T>(caminho: string, init: RequestInit = {}): Promise<Envelope<T>> {
   const path = gestaoDoPonto && caminho.startsWith("/api/v1/empresa/") ? `/api/v1/ponto/gestao/${caminho.slice("/api/v1/empresa/".length)}` : caminho;

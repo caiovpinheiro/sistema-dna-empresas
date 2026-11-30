@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Janela, useCadastroNaUrl } from "../components/janela";
 import { ApagarColaborador, ConfiguracaoPonto, RedefinirSenha } from "./ponto-config";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, FileDown, Plus, Search, Trash2 } from "lucide-react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { Saldo, horasMin } from "./relatorio-ponto";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, baixar, ehGestaoDoPonto } from "../lib/api";
 import { useAcesso } from "../lib/acesso";
 import { dataBr } from "../lib/formato";
 import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Input, Resumo, Select, Skeleton, botao, cn } from "../components/ui";
@@ -224,6 +224,8 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
   const temMais = dias.some((dia) => (dia.marcacoes?.length ?? 0) > 2);
   // Trabalho entre 22h e 5h: coluna com as horas noturnas, já com a hora reduzida (CLT, art. 73).
   const temNoturno = dias.some((dia) => dia.noturno);
+  // Espelho de ponto (Portaria 671, art. 84) do período na tela. Só o login da empresa.
+  const espelho = useMutation({ mutationFn: () => baixar(`/api/v1/empresa/ponto/colaborador/${id}/espelho?de=${pessoa?.de ?? ""}&ate=${pessoa?.ate ?? ""}`, "espelho-ponto.pdf") });
   useEffect(() => {
     if (!periodo.de && pessoa?.de) setDe(pessoa.de);
     if (!periodo.ate && pessoa?.ate) setAte(pessoa.ate);
@@ -252,7 +254,13 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
           <Field label="De" className="w-full sm:w-44"><Input type="date" value={de} onChange={(event) => setDe(event.target.value)} /></Field>
           <Field label="Até" className="w-full sm:w-44"><Input type="date" value={ate} onChange={(event) => setAte(event.target.value)} /></Field>
           <Button type="submit" className="h-10"><Search size={16} /> Pesquisar</Button>
+          {!ehGestaoDoPonto() && pessoa && !pessoa.semRegistro ? (
+            <Button type="button" variant="secondary" className="h-10" onClick={() => espelho.mutate()} disabled={espelho.isPending}>
+              <FileDown size={16} /> {espelho.isPending ? "Gerando..." : "Espelho de ponto (PDF)"}
+            </Button>
+          ) : null}
         </form>
+        {espelho.isError ? <Alerta>{espelho.error instanceof ApiError ? espelho.error.message : "Não foi possível gerar o espelho."}</Alerta> : null}
       </Card>
       {pessoa && !pessoa.semRegistro && pessoa.periodo ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

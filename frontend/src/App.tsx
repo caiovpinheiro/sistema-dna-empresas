@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Briefcase, Building2, CalendarDays, CalendarX, ChevronDown, ClipboardCheck, Clock, FileBarChart, Folder, GraduationCap, IdCard, LayoutDashboard,
+  Briefcase, Building2, CalendarDays, CalendarX, ChevronDown, Clock, FileBarChart, Folder, IdCard, LayoutDashboard,
   KeyRound, Lock, LogOut, Menu, MessageSquarePlus, Plus, Receipt, Settings, Timer, User, UserCheck, UserCog, UserSearch, Users, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -72,7 +72,7 @@ const ROTAS = [
   "/talentos", "/talentos/novo", "/talentos/:id",
   "/relatorios/encaminhamentos", "/relatorios/encaminhamentos/:id", "/relatorios/documentos", "/relatorios/documentos/:id",
   "/relatorios/seguro", "/relatorios/seguro/:id", "/relatorios/calendario", "/relatorios/calendario/:id",
-  "/avaliacoes", "/avaliacoes/:id", "/holerite", "/holerite/:id",
+  "/holerite", "/holerite/:id",
   "/empresa", "/empresa/filial", "/usuarios", "/usuarios/novo", "/usuarios/:id", "/usuarios/colaborador/:id",
   "/contratados", "/contratados/:id", "/opcao", "/senha",
 ];
@@ -216,7 +216,6 @@ function Portal({ sessao }: { sessao: Sessao }) {
           {pathname === "/relatorios/documentos" ? <Listagem titulo="Documentos" descricao="Contratos e documentos de cada colaborador." caminho="/api/v1/empresa/documentos" singular="documento" plural="documentos" linkNome={(linha) => linha.id ? `/relatorios/documentos/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Colaborador" }, { chave: "documentos", titulo: "Contrato" }, { chave: "inicio", titulo: "Início" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
           {pathname === "/relatorios/seguro" ? <Listagem titulo="Seguro de vida" descricao="Colaboradores cobertos pelo seguro e a vigência de cada um." caminho="/api/v1/empresa/seguro" singular="pessoa" plural="pessoas" linkNome={(linha) => linha.id ? `/relatorios/seguro/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Nome" }, { chave: "cargo", titulo: "Cargo" }, { chave: "cpf", titulo: "CPF" }, { chave: "inicio", titulo: "Início" }, { chave: "fim", titulo: "Fim" }]} /> : null}
           {pathname === "/relatorios/calendario" ? <Listagem titulo="Calendário" descricao="Entrevistas e compromissos marcados nas vagas." caminho="/api/v1/empresa/calendario" singular="compromisso" plural="compromissos" linkNome={(linha) => linha.id ? `/relatorios/calendario/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Compromisso" }, { chave: "cargo", titulo: "Vaga" }, { chave: "data", titulo: "Data" }, { chave: "hora", titulo: "Início" }, { chave: "termino", titulo: "Término" }]} /> : null}
-          {pathname === "/avaliacoes" ? <Listagem titulo="Avaliações" descricao="Avaliações de desempenho dos colaboradores." caminho="/api/v1/empresa/avaliacoes" singular="avaliação" plural="avaliações" linkNome={(linha) => linha.id ? `/avaliacoes/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Colaborador" }, { chave: "ciclo", titulo: "Ciclo" }, { chave: "area", titulo: "Área" }, { chave: "data", titulo: "Data" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
           {pathname === "/holerite" ? <Listagem titulo="Holerites" descricao="Folha de pagamento por colaborador e competência." caminho="/api/v1/empresa/holerites" singular="holerite" plural="holerites" linkNome={(linha) => linha.id ? `/holerite/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Nome" }, { chave: "cargo", titulo: "Cargo" }, { chave: "competencia", titulo: "Competência" }, { chave: "bruto", titulo: "Bruto" }, { chave: "liquido", titulo: "Líquido" }]} /> : null}
           {pathname === "/usuarios" ? <Listagem titulo="Usuários" descricao="O acesso da empresa ao portal é único. Para alguém ajudar no ponto, dê permissões a um colaborador na lista abaixo; ele usa o app do ponto com o CPF e a senha dele." caminho="/api/v1/empresa/usuarios" singular="usuário" plural="usuários" linkNome={(linha) => linha.id ? `/usuarios/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Nome" }, { chave: "email", titulo: "E-mail" }, { chave: "tipo", titulo: "Tipo" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
           {pathname === "/usuarios" ? <div className="mt-8"><PermissoesPontoLista /></div> : null}
@@ -573,7 +572,6 @@ function telaInterna(pathname: string) {
     [/^\/relatorios\/documentos\/([^/]+)$/, "documento", "/relatorios/documentos"],
     [/^\/relatorios\/seguro\/([^/]+)$/, "seguro", "/relatorios/seguro"],
     [/^\/relatorios\/calendario\/([^/]+)$/, "calendario", "/relatorios/calendario"],
-    [/^\/avaliacoes\/([^/]+)$/, "avaliacao", "/avaliacoes"],
   ];
   for (const [regra, tipo, voltar] of regras) {
     const achou = pathname.match(regra);
@@ -642,7 +640,6 @@ function destinoDoLink(link: string): string {
   if (base === "relatorio-documento-pendente.php") return "/relatorios/documentos";
   if (base === "relatorio-seguro-de-vida.php") return "/relatorios/seguro";
   if (base === "calendario-operador.php") return "/relatorios/calendario";
-  if (base === "criar-avaliacao.php") return "/avaliacoes";
   if (base === "holerite.php") return "/holerite";
   if (base === "buscar-empresa.php") return "/empresa";
   if (base === "cadastrar-empresa-filial.php") return "/empresa/filial";
@@ -668,9 +665,7 @@ const ICONES: Array<[RegExp, LucideIcon]> = [
   [/usu[aá]rio/, UserCog],
   [/colaborador/, Users],
   [/vaga/, Briefcase],
-  [/avalia/, ClipboardCheck],
   [/ponto/, Clock],
-  [/treinamento/, GraduationCap],
   [/recrut/, UserSearch],
   [/pessoal/, IdCard],
   [/empresa/, Building2],
@@ -733,7 +728,6 @@ const TITULOS: Array<[RegExp, string]> = [
   [/^\/relatorios\/documentos/, "Documentos"],
   [/^\/relatorios\/seguro/, "Seguro de vida"],
   [/^\/relatorios\/calendario/, "Calendário"],
-  [/^\/avaliacoes/, "Avaliações"],
   [/^\/holerite/, "Holerites"],
   [/^\/empresa\/filial$/, "Cadastrar filial"],
   [/^\/empresa/, "Empresa"],

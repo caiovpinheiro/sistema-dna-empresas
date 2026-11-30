@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, KeyRound, MessageSquarePlus, Plus, UsersRound } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileDown, KeyRound, MessageSquarePlus, Plus, UsersRound } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Alerta, Badge, Button, Card, Field, Input, Textarea } from "../components/ui";
+import { Alerta, Badge, Button, Card, Field, Input, Textarea, Select } from "../components/ui";
 import { DnaWorkLogo } from "../components/dna-work-logo";
 import { CartaoAcesso, FundoLiquido } from "../components/fundo-liquido";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, baixar } from "../lib/api";
 
 type Registro = { id: number; data: string; entrada: string | null; saida: string | null; nsrEntrada: number | null; nsrSaida: number | null };
-type Painel = { nome: string; empresa: string; acao: "entrada" | "saida" | "bloqueado"; motivo: string | null; trocarSenha: boolean; saidasPendentes: Array<{ id: number; data: string; entrada: string }>; registros: Registro[] };
+type Painel = { relogio?: number; nome: string; empresa: string; acao: "entrada" | "saida" | "bloqueado"; motivo: string | null; trocarSenha: boolean; saidasPendentes: Array<{ id: number; data: string; entrada: string }>; registros: Registro[] };
 type Comprovante = { id: number; tipo: "entrada" | "saida"; data: string; hora: string; nsr: number };
 
 export function PontoLoginPage() {
@@ -57,7 +57,17 @@ export function PontoPage() {
   const [avisoLocal, setAvisoLocal] = useState("");
   const [comprovante, setComprovante] = useState<Comprovante | null>(null);
   const [agora, setAgora] = useState(horaSp);
-  const painel = useQuery({ queryKey: ["sessao-ponto"], queryFn: () => api<Painel>("/api/v1/ponto/painel"), retry: false });
+  const painel = useQuery({
+    queryKey: ["sessao-ponto"],
+    queryFn: async () => {
+      const ida = Date.now();
+      const resposta = await api<Painel>("/api/v1/ponto/painel");
+      // Diferença entre o celular e a hora oficial do servidor (descontando metade do tempo da viagem).
+      if (resposta.data.relogio) diferencaDoServidor = resposta.data.relogio - (ida + Date.now()) / 2;
+      return resposta;
+    },
+    retry: false,
+  });
   // Colaborador a quem a empresa deu permissões no ponto de outros: ganha o botão da gestão do ponto.
   const gestao = useQuery({
     queryKey: ["gestao-ponto-sessao"],
@@ -82,6 +92,7 @@ export function PontoPage() {
       setConfirmar(false);
       setComprovante(resposta.data);
       await queryClient.invalidateQueries({ queryKey: ["sessao-ponto"] });
+      await queryClient.invalidateQueries({ queryKey: ["ponto-comprovantes"] });
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === "CONFIRMAR_PONTO") {
@@ -173,8 +184,11 @@ export function PontoPage() {
             <h2 className="font-bold">Comprovante</h2>
             <p className="mt-2 text-sm text-muted">{comprovante.tipo === "entrada" ? "Entrada" : "Saída"} em {comprovante.data} às {comprovante.hora}</p>
             <p className="text-sm text-muted">NSR {comprovante.nsr}</p>
+            <BaixarComprovante nsr={comprovante.nsr} className="mt-3" />
           </Card>
         ) : null}
+        <Comprovantes />
+        <EspelhoDoMes />
         <Card className="hover:translate-y-0">
           <h2 className="font-bold">Últimos registros</h2>
           <div className="mt-3 overflow-x-auto">
@@ -505,6 +519,81 @@ function mascaraCpf(valor: string) {
     .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 }
 
+/** Quanto o relógio do celular está atrás (+) ou adiantado (-) da hora oficial do servidor, em ms. */
+let diferencaDoServidor = 0;
+
+/** Relógio da tela de bater ponto: a hora oficial do servidor (Hora Legal), com segundos (Portaria 671, Anexo IX). */
 function horaSp() {
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date());
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date(Date.now() + diferencaDoServidor));
+}
+
+/** Baixa o Comprovante de Registro de Ponto (PDF assinado) de uma marcação. */
+function BaixarComprovante({ nsr, className = "", compacto = false }: { nsr: number; className?: string; compacto?: boolean }) {
+  const baixando = useMutation({ mutationFn: () => baixar(`/api/v1/ponto/comprovante/${nsr}`, `comprovante-${nsr}.pdf`) });
+  return (
+    <div className={className}>
+      <Button type="button" variant="secondary" className={compacto ? "h-9 px-3" : "h-10"} onClick={() => baixando.mutate()} disabled={baixando.isPending}>
+        <FileDown size={16} /> {baixando.isPending ? "Gerando..." : compacto ? "PDF" : "Baixar comprovante (PDF)"}
+      </Button>
+      {baixando.isError ? <p className="mt-1 text-xs font-semibold text-danger">{baixando.error instanceof ApiError ? baixando.error.message : "Não foi possível baixar."}</p> : null}
+    </div>
+  );
+}
+
+/** Comprovantes das marcações recentes (a Portaria 671 garante pelo menos as últimas 48 horas). */
+function Comprovantes() {
+  const lista = useQuery({
+    queryKey: ["ponto-comprovantes"],
+    queryFn: () => api<{ dias: number; marcacoes: Array<{ nsr: number; quando: string }> }>("/api/v1/ponto/comprovantes"),
+  });
+  const dados = lista.data?.data;
+  if (!dados) return null;
+  return (
+    <Card className="hover:translate-y-0">
+      <h2 className="font-bold">Comprovantes</h2>
+      <p className="mt-1 text-sm text-muted">Suas marcações dos últimos {dados.dias} dias. Cada comprovante é um PDF assinado digitalmente.</p>
+      {dados.marcacoes.length ? (
+        <ul className="mt-3 divide-y divide-line">
+          {dados.marcacoes.map((marcacao) => (
+            <li key={marcacao.nsr} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span><span className="font-semibold tabular-nums">{marcacao.quando}</span> <span className="text-muted">· NSR {marcacao.nsr}</span></span>
+              <BaixarComprovante nsr={marcacao.nsr} compacto />
+            </li>
+          ))}
+        </ul>
+      ) : <p className="py-3 text-sm text-muted">Nenhuma marcação nesse período.</p>}
+    </Card>
+  );
+}
+
+/** Espelho de ponto do mês (Portaria 671, art. 84: o trabalhador acessa pelo sistema, ao menos mensalmente). */
+function EspelhoDoMes() {
+  const meses = (() => {
+    const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const [ano, mes] = hoje.split("-").map(Number);
+    return Array.from({ length: 12 }, (_, i) => {
+      const data = new Date(Date.UTC(ano, mes - 1 - i, 1));
+      const de = data.toISOString().slice(0, 10);
+      const fim = new Date(Date.UTC(data.getUTCFullYear(), data.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+      const rotulo = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(data);
+      return { de, ate: i === 0 ? hoje : fim, rotulo: rotulo.charAt(0).toUpperCase() + rotulo.slice(1) };
+    });
+  })();
+  const [escolhido, setEscolhido] = useState(0);
+  const baixando = useMutation({ mutationFn: () => baixar(`/api/v1/ponto/espelho?de=${meses[escolhido].de}&ate=${meses[escolhido].ate}`, "espelho-ponto.pdf") });
+  return (
+    <Card className="hover:translate-y-0">
+      <h2 className="font-bold">Espelho de ponto</h2>
+      <p className="mt-1 text-sm text-muted">Todas as suas marcações do mês, com a jornada e as horas, em PDF.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Select aria-label="Mês do espelho" className="w-auto" value={escolhido} onChange={(event) => setEscolhido(Number(event.target.value))}>
+          {meses.map((mes, i) => <option key={mes.de} value={i}>{mes.rotulo}</option>)}
+        </Select>
+        <Button type="button" variant="secondary" className="h-10" onClick={() => baixando.mutate()} disabled={baixando.isPending}>
+          <FileDown size={16} /> {baixando.isPending ? "Gerando..." : "Baixar espelho"}
+        </Button>
+      </div>
+      {baixando.isError ? <p className="mt-1 text-xs font-semibold text-danger">{baixando.error instanceof ApiError ? baixando.error.message : "Não foi possível gerar o espelho."}</p> : null}
+    </Card>
+  );
 }

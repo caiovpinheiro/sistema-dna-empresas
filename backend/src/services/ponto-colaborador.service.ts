@@ -1,3 +1,5 @@
+import { agoraOficial } from "../lib/hora-legal.js";
+import { proximoNsr } from "../lib/afd-registro.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
@@ -7,6 +9,8 @@ import { dataIsoValida, proximoId } from "../lib/validacao.js";
 import { SENHA_MINIMA, gravarSenha, guardarHash, senhaConfere } from "../lib/senha-colaborador.js";
 
 export type SessaoPonto = {
+  /** Hora oficial do servidor no momento da resposta (ms desde 1970). */
+  relogio: number;
   nome: string;
   empresa: string;
   acao: "entrada" | "saida" | "bloqueado";
@@ -211,7 +215,8 @@ export class PontoColaboradorService {
     const registros = await this.registros(idColaborador);
     const trocarSenha = Number(pessoa.atualiza_senha) === 1;
     const saidasPendentes = await this.saidasPendentes(idColaborador, agora);
-    const base = { nome: pessoa.nome, empresa: pessoa.empresa, trocarSenha, saidasPendentes, registros };
+    // Hora oficial do servidor (Hora Legal): o relógio do app mostra esta, não a do celular.
+    const base = { nome: pessoa.nome, empresa: pessoa.empresa, trocarSenha, saidasPendentes, registros, relogio: agoraOficial().getTime() };
     if (bloqueio) return { ...base, acao: "bloqueado", motivo: bloqueio };
     const decisao = await this.decidir(idColaborador, agora);
     return { ...base, acao: decisao.tipo, motivo: null };
@@ -447,7 +452,7 @@ export class PontoColaboradorService {
         throw new AppError(409, "CONFIRMAR_PONTO", "A última batida foi há menos de 5 minutos.");
       }
       const carga = decisao.tipo !== "entrada" ? null : decisao.data === hojeLegado ? cargaHoje : await this.cargaDoDia(idColaborador, decisao.data);
-      const nsr = await this.proximoNsr(client, pessoa.id_empresa, agora.iso);
+      const nsr = await proximoNsr(client, pessoa.id_empresa, agora.iso);
       await this.gravarAfd(client, pessoa, nsr, agora);
       const coords = { latitude, longitude, dispositivo: dispositivo.slice(0, 100) };
       if (decisao.tipo === "entrada") {
@@ -608,19 +613,8 @@ export class PontoColaboradorService {
     return base.rows[0]?.carga_base ?? null;
   }
 
-  private async proximoNsr(client: PoolClient, idEmpresa: string, dataIso: string) {
-    const atualizado = await client.query<{ nsr: number }>(`
-      update dna_work.ponto_nsr set nsr = coalesce(nsr, 0) + 1
-      where id_empresa = $1
-      returning nsr
-    `, [idEmpresa]);
-    if (atualizado.rows[0]) return atualizado.rows[0].nsr;
-    await client.query("insert into dna_work.ponto_nsr (id_empresa, nsr, data_inicial) values ($1, 1, $2)", [idEmpresa, dataIso]);
-    return 1;
-  }
-
   /**
-   * Registro tipo "7" do AFD (Portaria MTP 671/2021, Anexo V): data e hora no formato AAAA-MM-ddThh:mm:00-0300 (segundos
+   * Registro tipo "7" do AFD (Portaria MTP 671/2021, Anexo IX; leiaute 004 do MTE): data e hora no formato AAAA-MM-ddThh:mm:00-0300 (segundos
    * sempre "00"), marcação com a data e a hora reais do relógio (a saída de um turno noturno é do dia seguinte),
    * coletor "02" (navegador), "0" on-line e o hash SHA-256 dos campos 1 a 7 junto com o hash do registro anterior.
    * Roda dentro da trava da empresa, então o registro anterior (NSR - 1) já está gravado.
@@ -629,8 +623,9 @@ export class PontoColaboradorService {
     const minuto = `${agora.iso}T${agora.hora.slice(0, 5)}:00-0300`;
     const campos = `${String(nsr).padStart(9, "0")}7${minuto}${cpf12(pessoa.cpf)}${minuto}020`;
     const anterior = (await client.query<{ rash: string | null }>(
-      "select rash from dna_work.ponto_afd where id_empresa = $1 and nsr = $2 and tipo = 7 order by data desc limit 1",
-      [pessoa.id_empresa, nsr - 1],
+      // Hash da marcação anterior (o NSR - 1 pode ser de outro tipo, como uma inclusão de empregado, que não tem hash).
+      "select rash from dna_work.ponto_afd where id_empresa = $1 and nsr < $2 and tipo = 7 order by nsr desc, data desc limit 1",
+      [pessoa.id_empresa, nsr],
     )).rows[0]?.rash ?? "";
     const hash = createHash("sha256").update(campos + anterior, "latin1").digest("hex");
     await client.query(`
@@ -651,7 +646,7 @@ function agoraSp() {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).format(new Date());
+  }).format(agoraOficial());
   const [iso, hora] = texto.split(" ");
   return { iso, hora, legado: iso.replaceAll("-", "/") };
 }

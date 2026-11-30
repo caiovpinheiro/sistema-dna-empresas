@@ -21,6 +21,10 @@ export type ItemMenu = {
   children: ItemMenu[];
 };
 
+// Itens do menu antigo que o portal não oferece (retirados em 2026-11-27):
+// 32 = Avaliação e Performance, 33 = Treinamento e Desenvolvimento.
+const MENUS_FORA_DO_PORTAL = new Set([32, 33]);
+
 type UsuarioRow = {
   id_u: string;
   nome_u: string;
@@ -158,7 +162,8 @@ export class PortalEmpresaService {
        order by ordem, id_item`,
       [modulos],
     );
-    const visiveis = itens.rows.filter((item) => menuIds.has(String(item.id_item)) && item.descricao);
+    const visiveis = itens.rows.filter((item) =>
+      menuIds.has(String(item.id_item)) && item.descricao && !MENUS_FORA_DO_PORTAL.has(Number(item.id_item)));
     if (!visiveis.length) return [];
 
     const submenu1 = await this.db.query<{

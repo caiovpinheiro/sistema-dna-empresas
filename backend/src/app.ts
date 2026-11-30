@@ -13,10 +13,12 @@ import { z } from "zod";
 import type { EmpresaConfig } from "./config.js";
 import { AppError } from "./lib/errors.js";
 import { pingServico, tokenDoServico } from "./lib/servico.js";
+import { registrarAcesso } from "./lib/registro-acesso.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
+import { RepPService } from "./services/rep-p.service.js";
 import { EMPRESA, PermissoesPontoService as Perm, type Acesso, type Permissao } from "./services/permissoes-ponto.service.js";
 
 const COOKIE = "dnawork_empresa";
@@ -63,6 +65,8 @@ declare module "fastify" {
 
 export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<FastifyInstance> {
   const app = Fastify({
+    // Um único proxy na frente (o do Easypanel): request.ip é o IP que ele recebeu, não o que o cliente diz no cabeçalho.
+    trustProxy: (_endereco: string, salto: number) => salto === 0,
     logger: process.env.NODE_ENV === "test" ? false : {
       level: "info",
       redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password", "req.body.pin", "req.headers.x-service-token"],
@@ -72,6 +76,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const dados = new PortalDadosService(db, { url: config.INTERNO_API_URL, token: config.SERVICE_TOKEN }, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const ponto = new PontoColaboradorService(db);
   const permissoes = new Perm(db);
+  const repP = new RepPService(db, config);
   const cadastro = new CadastroPublicoService(db, {
     googleMapsKey: config.GOOGLE_MAPS_API_KEY,
     avisar: (mensagem, extra) => app.log.warn(extra ?? {}, mensagem),
@@ -89,6 +94,14 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
       return reply.code(429).send({
         success: false,
         error: { code: "MUITAS_REQUISICOES", message: "Muitas tentativas. Aguarde um instante." },
+      });
+    }
+    // Erro do próprio Fastify por pedido mal formado (JSON quebrado, corpo grande demais, tipo de conteúdo errado):
+    // é culpa de quem chamou, não do servidor. Não repassa a mensagem interna.
+    if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+      return reply.code(err.statusCode).send({
+        success: false,
+        error: { code: "PEDIDO_INVALIDO", message: "Pedido inválido." },
       });
     }
     request.log.error({ message: err.message }, "erro interno");
@@ -205,12 +218,14 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const body = ler(z.object({ email: z.string().trim().min(3), password: z.string().min(1).max(200) }), request.body);
     const sessao = await portal.login(body.email.trim(), body.password);
     const token = await tokenEmpresa(sessao);
+    await registrarAcesso(db, request, { sistema: "portal", evento: "login", usuario: sessao.id, empresa: sessao.empresaId });
     reply.setCookie(COOKIE, token, cookieOptions(config));
     return { success: true, data: sessao };
   });
 
   app.post("/api/v1/empresa/logout", async (request, reply) => {
     await encerrarSessao(request.user.jti, request.user.exp);
+    await registrarAcesso(db, request, { sistema: "portal", evento: "logout", usuario: request.user.sub, empresa: request.user.empresaId });
     reply.clearCookie(COOKIE, { path: "/" });
     return { success: true, data: { ok: true } };
   });
@@ -237,6 +252,45 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     reply.setCookie(COOKIE, await tokenEmpresa(sessao), cookieOptions(config));
     return { success: true, data: sessao };
   });
+
+  // AFD assinado de um período (para a empresa entregar à fiscalização): .zip com o .txt e o .p7s.
+  app.get("/api/v1/empresa/ponto/afd", async (request, reply) => {
+    const filtro = ler(z.object({ de: z.string(), ate: z.string() }), request.query);
+    const arquivo = await repP.afd(request.user.empresaId!, filtro.de, filtro.ate);
+    return reply
+      .header("content-type", "application/zip")
+      .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
+      .send(arquivo.zip);
+  });
+
+  // AEJ assinado do período (art. 83): .zip com o .txt e o .p7s.
+  app.get("/api/v1/empresa/ponto/aej", async (request, reply) => {
+    const filtro = ler(z.object({ de: z.string(), ate: z.string() }), request.query);
+    const arquivo = await repP.aej(request.user.empresaId!, filtro.de, filtro.ate, dados);
+    return reply
+      .header("content-type", "application/zip")
+      .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
+      .send(arquivo.zip);
+  });
+
+  // Espelho de ponto (art. 84) de um colaborador no período, em PDF.
+  app.get("/api/v1/empresa/ponto/colaborador/:id/espelho", async (request, reply) => {
+    const filtro = ler(z.object({ de: z.string(), ate: z.string() }), request.query);
+    const arquivo = await repP.espelhoPdf(request.user.empresaId!, idDe(request), filtro.de, filtro.ate, dados);
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
+      .send(arquivo.pdf);
+  });
+
+  // Só o login da empresa liga o ponto (não um colaborador com permissão pelo app do ponto).
+  app.post("/api/v1/empresa/ponto/ativar", async (request) => ({
+    success: true,
+    data: await dados.ativarPonto(request.user.sub, request.user.empresaId!, {
+      ip: request.ip,
+      navegador: String(request.headers["user-agent"] ?? "") || null,
+    }),
+  }));
 
   app.get("/api/v1/empresa/menu", async (request) => {
     const menu = await portal.menu(request.user.sub, request.user.empresaId!);
@@ -289,7 +343,6 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.get("/api/v1/empresa/documentos", async (request) => ({ success: true, data: await dados.documentos(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/seguro", async (request) => ({ success: true, data: await dados.seguro(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/calendario", async (request) => ({ success: true, data: await dados.calendario(request.user.sub, request.user.empresaId!) }));
-  app.get("/api/v1/empresa/avaliacoes", async (request) => ({ success: true, data: await dados.avaliacoes(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/holerites", async (request) => ({ success: true, data: await dados.holerites(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/faturas", async (request) => {
     const situacao = ler(z.object({ situacao: z.enum(["aberta", "paga", "todas"]).optional() }), request.query).situacao ?? "aberta";
@@ -429,13 +482,40 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const body = ler(z.object({ cpf: z.string().trim().min(11), password: z.string().min(1).max(200) }), request.body);
     const pessoa = await ponto.login(body.cpf, body.password);
     const token = await tokenPonto(pessoa);
+    await registrarAcesso(db, request, { sistema: "ponto", evento: "login", usuario: pessoa.id_colaborador, empresa: pessoa.id_empresa });
     reply.setCookie(COOKIE_PONTO, token, cookieOptions(config));
     return { success: true, data: { nome: pessoa.nome, empresa: pessoa.empresa } };
   });
   app.post("/api/v1/ponto/logout", async (request, reply) => {
     await encerrarSessao(request.pontoColaborador?.jti, request.pontoColaborador?.exp);
+    const quem = request.pontoColaborador;
+    if (quem) await registrarAcesso(db, request, { sistema: "ponto", evento: "logout", usuario: quem.sub, empresa: quem.empresaId });
     reply.clearCookie(COOKIE_PONTO, { path: "/" });
     return { success: true, data: { ok: true } };
+  });
+  // Espelho de ponto do próprio colaborador (art. 84: acesso pelo sistema, ao menos mensal).
+  app.get("/api/v1/ponto/espelho", async (request, reply) => {
+    const filtro = ler(z.object({ de: z.string(), ate: z.string() }), request.query);
+    const quem = await repP.vinculoDoColaborador(request.pontoColaborador!.sub);
+    const arquivo = await repP.espelhoPdf(quem.idEmpresa, quem.idCandidato, filtro.de, filtro.ate, dados);
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
+      .send(arquivo.pdf);
+  });
+  // Comprovantes das marcações recentes (Portaria 671, art. 80: pelo menos as últimas 48 horas), só os da própria pessoa.
+  app.get("/api/v1/ponto/comprovantes", async (request) => ({
+    success: true,
+    data: await repP.comprovantes(request.pontoColaborador!.sub),
+  }));
+  app.get("/api/v1/ponto/comprovante/:nsr", async (request, reply) => {
+    const nsr = Number((request.params as { nsr?: string }).nsr);
+    if (!Number.isInteger(nsr) || nsr < 1) throw new AppError(422, "VALIDACAO", "Marcação inválida.");
+    const arquivo = await repP.comprovantePdf(request.pontoColaborador!.sub, nsr);
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
+      .send(arquivo.pdf);
   });
   app.get("/api/v1/ponto/painel", async (request) => ({
     success: true,

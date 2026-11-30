@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Briefcase, CalendarDays, ChevronRight, Clock, ExternalLink, FileText, Plus, Search, ShieldCheck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { filtrar } from "../lib/busca";
@@ -85,6 +85,8 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
           <StatCard key={item.href} rotulo={item.titulo} valor={item.valor.toLocaleString("pt-BR")} contexto={item.texto} icone={item.icone} to={liberado(item.href) ? item.href : undefined} />
         ))}
       </section>
+
+      {!dados.pontoAtivo ? <LigarPonto /> : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {liberado("/vagas") ? (
@@ -421,4 +423,39 @@ function formatarValor(valor: string) {
   if (/^\d{4}[/-]\d{2}[/-]\d{2}( |T|$)/.test(valor)) return dataBr(valor);
   if (/^R\$\s*[\d.,]+$/.test(valor)) return dinheiro(valor);
   return valor;
+}
+
+/** Ponto desligado: a própria empresa liga. O menu do ponto aparece em seguida e ela já pode cadastrar colaboradores. */
+function LigarPonto() {
+  const queryClient = useQueryClient();
+  const [confirmando, setConfirmando] = useState(false);
+  const ligar = useMutation({
+    mutationFn: () => api<{ ativo: boolean }>("/api/v1/empresa/ponto/ativar", { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["painel-empresa"] }),
+        queryClient.invalidateQueries({ queryKey: ["menu-empresa"] }),
+      ]);
+    },
+  });
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-orange-100 text-link"><Clock size={18} /></span>
+        <div className="grid min-w-0 gap-0.5">
+          <h2 className="text-base font-bold text-ink">Ponto eletrônico desligado</h2>
+          <p className="text-sm text-muted">Ligue para cadastrar colaboradores, montar as jornadas e acompanhar as batidas pelo app do ponto. Sem custo para quem usa os serviços da DNA Work.</p>
+          {ligar.isError ? <p className="text-sm font-semibold text-danger">{ligar.error instanceof ApiError ? ligar.error.message : "Não foi possível ligar o ponto. Tente de novo."}</p> : null}
+        </div>
+      </div>
+      {confirmando ? (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button type="button" className={botao("secondary", "botao")} onClick={() => setConfirmando(false)} disabled={ligar.isPending}>Agora não</button>
+          <button type="button" className={botao("primary", "botao")} onClick={() => ligar.mutate()} disabled={ligar.isPending}>{ligar.isPending ? "Ligando..." : "Confirmar e ligar"}</button>
+        </div>
+      ) : (
+        <button type="button" className={botao("primary", "botao shrink-0")} onClick={() => setConfirmando(true)}>Ligar o ponto</button>
+      )}
+    </Card>
+  );
 }

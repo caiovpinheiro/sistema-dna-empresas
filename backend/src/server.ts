@@ -1,6 +1,8 @@
 import { loadEmpresaConfig } from "./config.js";
 import { createPool } from "./db/pool.js";
 import { buildEmpresaApp } from "./app.js";
+import { criarTabelaAcesso, limparAcessosAntigos } from "./lib/registro-acesso.js";
+import { iniciarMonitorRep } from "./lib/monitor-rep.js";
 
 const config = loadEmpresaConfig();
 const db = createPool(config);
@@ -115,9 +117,18 @@ try {
   if (code !== "42P01") throw error;
   console.warn("Tabela do portal ainda não existe nesta base.");
 }
+// Registro de acesso (Marco Civil, art. 15): tabela própria, apagada depois de 6 meses. Limpa ao subir e uma vez por dia.
+await criarTabelaAcesso(db);
+const limparAcessos = () => limparAcessosAntigos(db).catch((error) => console.warn("limpeza do registro de acesso falhou", (error as Error).message));
+await limparAcessos();
+const limpeza = setInterval(() => void limparAcessos(), 24 * 60 * 60 * 1000);
+limpeza.unref();
 const app = await buildEmpresaApp(config, db);
 const host = process.env.NODE_ENV === "production" ? "0.0.0.0" : config.HOST;
 await app.listen({ port: config.PORT, host });
+// REP-P: Hora Legal e registro de quedas (só grava no AFD em produção).
+await iniciarMonitorRep(db, { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) }, process.env.NODE_ENV === "production")
+  .catch((erro) => app.log.warn(`REP-P: vigia não iniciou (${(erro as Error).message}).`));
 
 const shutdown = async () => {
   await app.close();

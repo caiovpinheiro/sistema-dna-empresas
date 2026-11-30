@@ -8,3 +8,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Certificados digitais e documentos da empresa: nunca no git
+*.pfx
+*.p12
+Cart*CNPJ*.pdf

@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Printer, Search } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronRight, FileDown, Printer, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, baixar, ehGestaoDoPonto } from "../lib/api";
 import { filtrar } from "../lib/busca";
 import { dataBr } from "../lib/formato";
 import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Input, Resumo, Skeleton, cn } from "../components/ui";
@@ -70,14 +70,34 @@ export function RelatorioPonto() {
   }), { feitos: 0, previstos: 0, saldo: 0, faltas: 0 });
   // Coluna de horas noturnas (22h às 5h, hora reduzida) só quando alguém trabalhou à noite: base do adicional noturno.
   const temNoturno = linhas.some((linha) => linha.noturnos);
+  // AFD assinado (Portaria 671, art. 81) do mesmo período, para a empresa entregar à fiscalização. Só o login da empresa.
+  const afd = useMutation({ mutationFn: () => baixar(`/api/v1/empresa/ponto/afd?de=${periodo.de}&ate=${periodo.ate}`, "AFD.zip") });
+  // AEJ assinado (art. 83): jornada tratada de todos no período.
+  const aej = useMutation({ mutationFn: () => baixar(`/api/v1/empresa/ponto/aej?de=${periodo.de}&ate=${periodo.ate}`, "AEJ.zip") });
   const linkPessoa = (linha: LinhaRelatorio) => `/ponto/colaborador/${linha.id_candidato}?de=${periodo.de}&ate=${periodo.ate}`;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <CabecalhoPagina
         titulo="Relatório de ponto"
         descricao={`Horas de cada colaborador de ${dataBr(periodo.de)} a ${dataBr(periodo.ate)}: o que fez, o que devia fazer e o saldo. Clique no nome para ver dia a dia.`}
-        acoes={<Button variant="secondary" onClick={() => window.print()}><Printer size={16} /> Imprimir</Button>}
+        acoes={(
+          <>
+            {!ehGestaoDoPonto() ? (
+              <Button variant="secondary" onClick={() => afd.mutate()} disabled={afd.isPending} title="Arquivo Fonte de Dados (AFD) assinado, para a fiscalização do trabalho">
+                <FileDown size={16} /> {afd.isPending ? "Gerando..." : "Arquivo AFD"}
+              </Button>
+            ) : null}
+            {!ehGestaoDoPonto() ? (
+              <Button variant="secondary" onClick={() => aej.mutate()} disabled={aej.isPending} title="Arquivo Eletrônico de Jornada (AEJ) assinado, para a fiscalização do trabalho">
+                <FileDown size={16} /> {aej.isPending ? "Gerando..." : "Arquivo AEJ"}
+              </Button>
+            ) : null}
+            <Button variant="secondary" onClick={() => window.print()}><Printer size={16} /> Imprimir</Button>
+          </>
+        )}
       />
+      {afd.isError ? <Alerta>{afd.error instanceof ApiError ? afd.error.message : "Não foi possível gerar o AFD."}</Alerta> : null}
+      {aej.isError ? <Alerta>{aej.error instanceof ApiError ? aej.error.message : "Não foi possível gerar o AEJ."}</Alerta> : null}
       <Card className="grid gap-3 print:hidden">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Período">
           {atalhos().map((atalho) => {
