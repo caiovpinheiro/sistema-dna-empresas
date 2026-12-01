@@ -571,21 +571,25 @@ function saldoGravado(valor: string) {
   return { texto: texto.length === 5 ? `${texto}:00` : texto, negativo };
 }
 
-type ItemFatura = { nome?: string | null; cargo?: string | null; modalidade?: string | null; inicio?: string | null; situacao?: string | null; valor?: number | string | null; unidade?: string | null };
+type ItemFatura = { nome?: string | null; cargo?: string | null; modalidade?: string | null; inicio?: string | null; situacao?: string | null; valor?: number | string | null; unidade?: string | null; valor_original?: number | null };
 
 /** Relatório que formou o valor da cobrança (foto gravada pelo interno na geração). Sem linhas, não há tabela. */
 function tabelaDoRelatorio(itens: unknown): TabelaFicha | null {
   if (!Array.isArray(itens) || itens.length === 0) return null;
   const linhas = itens as ItemFatura[];
   const comUnidade = linhas.some((item) => item.unidade);
-  const dinheiroBr = (valor: number) => `R$ ${valor.toFixed(2).replace(".", ",")}`;
+  // Com ponto de milhar: R$ 1.250,00 (antes saía R$ 1250,00).
+  const dinheiroBr = (valor: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(valor).replace(/ /g, " ");
   const total = linhas.reduce((soma, item) => soma + Number(item.valor ?? 0), 0);
   return {
     titulo: "Relatório da cobrança",
     colunas: [...(comUnidade ? ["Unidade"] : []), "Colaborador", "Cargo", "Modalidade", "Início", "Situação", "Valor"],
     linhas: linhas.map((item) => [
       ...(comUnidade ? [item.unidade ?? ""] : []),
-      item.nome ?? "", item.cargo ?? "", item.modalidade ?? "", item.inicio ?? "", item.situacao ?? "", dinheiroBr(Number(item.valor ?? 0)),
+      item.nome ?? "", item.cargo ?? "", item.modalidade ?? "", item.inicio ?? "", item.situacao ?? "",
+      // Linha ajustada por contestação aceita: mostra o valor novo e o antigo.
+      item.valor_original != null && Number(item.valor_original) !== Number(item.valor ?? 0)
+        ? `${dinheiroBr(Number(item.valor ?? 0))} (era ${dinheiroBr(Number(item.valor_original))})` : dinheiroBr(Number(item.valor ?? 0)),
     ]),
     total: dinheiroBr(total),
   };
@@ -2297,12 +2301,15 @@ export class PortalDadosService {
     const comItens = await this.temItens();
     const novas = await this.db.query<{
       id: string; valor: string; vencimento: string; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; asaas: string | null; relatorio: boolean;
+      contestacao: string | null;
     }>(`
-      select id::text, valor::text, vencimento::text, data_pagamento::text as pagamento,
-             url_pagamento as link, situacao, descricao as competencia, asaas_payment_id as asaas,
-             ${comItens ? "(itens is not null and jsonb_array_length(itens) > 0)" : "false"} as relatorio
-      from dna_work.cobranca_asaas
-      where id_empresa = $1 and situacao <> 'cancelada'
+      select c.id::text, c.valor::text, c.vencimento::text, c.data_pagamento::text as pagamento,
+             c.url_pagamento as link, c.situacao, c.descricao as competencia, c.asaas_payment_id as asaas,
+             ${comItens ? "(c.itens is not null and jsonb_array_length(c.itens) > 0)" : "false"} as relatorio,
+             -- Situação da contestação mais recente (a empresa acompanha pela lista).
+             (select fc.situacao from dna_work.fatura_contestacao fc where fc.id_cobranca = c.id order by fc.criado_em desc limit 1) as contestacao
+      from dna_work.cobranca_asaas c
+      where c.id_empresa = $1 and c.situacao <> 'cancelada'
     `, [empresaId]);
     const antigas = await this.db.query<{
       id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; status_fatura: string | null; mes: string | null; ano: string | null; asaas: string | null;
@@ -2323,6 +2330,7 @@ export class PortalDadosService {
         situacao: item.situacao === "paga" ? "Paga" : "Aberta",
         competencia: item.competencia,
         relatorio: item.relatorio,
+        contestacao: item.contestacao,
       })),
       ...antigas.rows.filter((item) => !item.asaas || !jaVeioDoAsaas.has(item.asaas)).map((item) => ({
         id: item.id,
@@ -2333,6 +2341,7 @@ export class PortalDadosService {
         situacao: item.status_fatura === "0" ? "Aberta" : "Paga",
         competencia: item.mes && item.ano ? `${item.mes}/${item.ano}` : null,
         relatorio: false,
+        contestacao: null,
       })),
     ].filter((item) => situacao === "todas" || (situacao === "paga" ? item.situacao === "Paga" : item.situacao === "Aberta"));
     return lista.sort((a, b) => String(b.vencimento ?? "").localeCompare(String(a.vencimento ?? "")));

@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { filtrar } from "../lib/busca";
 import { dataBr, dinheiro, haQuantoTempo, primeiroNome } from "../lib/formato";
-import { Alerta, Badge, CabecalhoPagina, Card, CardTitulo, Empty, Field, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, botao, chave } from "../components/ui";
+import { Alerta, Badge, Button, CabecalhoPagina, Card, CardTitulo, Empty, Field, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, Textarea, botao, chave } from "../components/ui";
 
 type Linha = Record<string, string | number | null>;
 export type Acesso = { href: string; label: string };
@@ -273,20 +273,22 @@ export function TabelaLinhas({ linhas, colunas, linkNome, linkColuna = "nome", a
 }
 
 export function Faturas() {
-  const [situacao, setSituacao] = useState<"aberta" | "paga" | "todas">("aberta");
+  const [situacao, setSituacao] = useState<"aberta" | "paga" | "todas" | "contestacoes">("aberta");
   const lista = useQuery({
     queryKey: ["faturas-empresa", situacao],
-    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean }>>(`/api/v1/empresa/faturas?situacao=${situacao}`),
+    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean; contestacao?: string | null }>>(`/api/v1/empresa/faturas?situacao=${situacao === "contestacoes" ? "todas" : situacao}`),
+    enabled: situacao !== "contestacoes",
   });
   const linhas = lista.data?.data ?? [];
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <CabecalhoPagina titulo="Faturas" descricao="Boletos da DNA Work para esta empresa. Nas abertas, use Pagar para abrir o boleto ou o Pix." />
-      <FiltroChips rotulo="Situação da fatura" valor={situacao} onChange={setSituacao} opcoes={[{ id: "aberta", rotulo: "Abertas" }, { id: "paga", rotulo: "Pagas" }, { id: "todas", rotulo: "Todas" }]} />
-      {lista.isError ? <Alerta>Não foi possível carregar as faturas.</Alerta> : null}
-      {lista.isLoading ? <Skeleton className="h-48" /> : null}
-      {!lista.isLoading && !lista.isError && linhas.length === 0 ? <Empty titulo={situacao === "aberta" ? "Nenhuma fatura em aberto" : "Nenhuma fatura nesta situação"} texto={situacao === "aberta" ? "Tudo em dia por aqui." : "Troque a situação para ver as outras faturas."} /> : null}
-      {linhas.length ? (
+      <FiltroChips rotulo="Situação da fatura" valor={situacao} onChange={setSituacao} opcoes={[{ id: "aberta", rotulo: "Abertas" }, { id: "paga", rotulo: "Pagas" }, { id: "todas", rotulo: "Todas" }, { id: "contestacoes", rotulo: "Contestações" }]} />
+      {situacao === "contestacoes" ? <MinhasContestacoes /> : null}
+      {situacao !== "contestacoes" && lista.isError ? <Alerta>Não foi possível carregar as faturas.</Alerta> : null}
+      {situacao !== "contestacoes" && lista.isLoading ? <Skeleton className="h-48" /> : null}
+      {situacao !== "contestacoes" && !lista.isLoading && !lista.isError && linhas.length === 0 ? <Empty titulo={situacao === "aberta" ? "Nenhuma fatura em aberto" : "Nenhuma fatura nesta situação"} texto={situacao === "aberta" ? "Tudo em dia por aqui." : "Troque a situação para ver as outras faturas."} /> : null}
+      {situacao !== "contestacoes" && linhas.length ? (
         <Card className="p-0">
           <ul className="divide-y divide-line">
             {linhas.map((linha) => (
@@ -298,6 +300,7 @@ export function Faturas() {
                 </div>
                 <p className="text-base font-bold tabular-nums text-ink">{linha.valor ? dinheiro(linha.valor) : "—"}</p>
                 <Badge value={linha.situacao}>{linha.situacao}</Badge>
+                {linha.contestacao ? <SeloContestacao situacao={linha.contestacao} /> : null}
                 {linha.relatorio ? <Link to={`/faturas/${linha.id}`} className={botao("secondary", "botao", "sm")}>Relatório</Link> : null}
                 {linha.situacao === "Aberta" && linha.link ? (
                   <a className={botao("primary", "botao h-9")} href={linha.link} target="_blank" rel="noreferrer">Pagar <ExternalLink size={14} /></a>
@@ -361,6 +364,179 @@ function TabelaDaFicha({ tabela, nome }: { tabela: TabelaFicha; nome: string }) 
           </tfoot>
         </table>
       </div>
+    </Card>
+  );
+}
+
+type Contestacao = {
+  id: string; idCobranca: string; fatura: string | null; valorFatura: number | null; motivo: string; valorEsperado: number | null; valorAceito: number | null;
+  situacao: "aberta" | "em_analise" | "aceita" | "recusada"; resposta: string | null; criadoEm: string; respondidoEm: string | null;
+  itens: Array<{ nome: string; cargo: string; modalidade: string; valor: number; comentario: string; valorSugerido?: number | null; valorAceito?: number | null }>;
+};
+const ROTULO_CONTESTACAO: Record<Contestacao["situacao"], { texto: string; tom: "info" | "warning" | "success" | "danger" }> = {
+  aberta: { texto: "Contestação enviada", tom: "info" },
+  em_analise: { texto: "Contestação em análise", tom: "warning" },
+  aceita: { texto: "Contestação aceita", tom: "success" },
+  recusada: { texto: "Contestação recusada", tom: "danger" },
+};
+/** "110", "110,50" ou "1.250,00" → número; vazio → null (sem valor sugerido). */
+function valorDigitado(texto: string) {
+  const limpo = texto.trim();
+  if (!limpo) return null;
+  const milhar = /^\d{1,3}(\.\d{3})+$/.test(limpo);
+  const numero = Number(limpo.includes(",") || milhar ? limpo.replace(/\./g, "").replace(",", ".") : limpo);
+  return Number.isFinite(numero) ? Math.round(numero * 100) / 100 : null;
+}
+const reaisNum = (valor: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(valor);
+const dataHoraBr = (valor: string | null) => (valor ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(valor)) : "");
+
+function SeloContestacao({ situacao }: { situacao: string }) {
+  const rotulo = ROTULO_CONTESTACAO[situacao as Contestacao["situacao"]];
+  return rotulo ? <Badge tom={rotulo.tom}>{rotulo.texto}</Badge> : null;
+}
+
+/** Uma contestação: o que a empresa apontou e a resposta da DNA Work. */
+function CartaoContestacao({ item, comFatura = false }: { item: Contestacao; comFatura?: boolean }) {
+  return (
+    <div className="grid gap-2 rounded-[12px] border border-line p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SeloContestacao situacao={item.situacao} />
+          {comFatura ? <Link to={`/faturas/${item.idCobranca}`} className="text-sm font-semibold text-ink hover:text-link">{item.fatura ?? "Fatura"}{item.valorFatura != null ? ` · ${reaisNum(item.valorFatura)}` : ""}</Link> : null}
+        </div>
+        <span className="text-xs text-muted">Enviada em {dataHoraBr(item.criadoEm)}</span>
+      </div>
+      {item.motivo ? <p className="whitespace-pre-wrap text-sm text-ink">{item.motivo}</p> : null}
+      {item.valorAceito != null ? <p className="text-sm text-muted">Novo valor da fatura: <strong className="text-ink">{reaisNum(item.valorAceito)}</strong></p>
+        : item.valorEsperado != null ? <p className="text-sm text-muted">Total que você sugeriu: <strong className="text-ink">{reaisNum(item.valorEsperado)}</strong></p> : null}
+      {item.itens.length ? (
+        <ul className="grid gap-1 text-sm">
+          {item.itens.map((linha, i) => (
+            <li key={`${linha.nome}-${i}`} className="rounded-[10px] bg-sunken px-3 py-2">
+              <span className="font-semibold text-ink">{linha.nome}</span> <span className="text-muted">· {linha.modalidade} · cobrado {reaisNum(linha.valor)}</span>
+              {linha.valorSugerido != null || linha.valorAceito != null ? (
+                <span className="block text-muted">
+                  {linha.valorSugerido != null ? <>Você sugeriu <strong className="text-ink">{reaisNum(linha.valorSugerido)}</strong></> : null}
+                  {linha.valorSugerido != null && linha.valorAceito != null ? " · " : null}
+                  {linha.valorAceito != null ? <>DNA Work aceitou <strong className="text-ink">{reaisNum(linha.valorAceito)}</strong></> : null}
+                </span>
+              ) : null}
+              {linha.comentario ? <span className="block text-muted">{linha.comentario}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {item.resposta ? (
+        <div className="rounded-[10px] border border-line bg-surface px-3 py-2 text-sm">
+          <p className="text-xs font-semibold text-muted">Resposta da DNA Work{item.respondidoEm ? ` · ${dataHoraBr(item.respondidoEm)}` : ""}</p>
+          <p className="mt-0.5 whitespace-pre-wrap text-ink">{item.resposta}</p>
+        </div>
+      ) : item.situacao === "aberta" || item.situacao === "em_analise" ? <p className="text-xs text-muted">A DNA Work vai analisar e responder por aqui.</p> : null}
+    </div>
+  );
+}
+
+/** Aba "Contestações" das faturas: todas as contestações da empresa, para acompanhar. */
+function MinhasContestacoes() {
+  const lista = useQuery({ queryKey: ["contestacoes-empresa"], queryFn: () => api<Contestacao[]>("/api/v1/empresa/contestacoes") });
+  const itens = lista.data?.data ?? [];
+  if (lista.isLoading) return <Skeleton className="h-40" />;
+  if (lista.isError) return <Alerta>Não foi possível carregar as contestações.</Alerta>;
+  if (!itens.length) return <Empty titulo="Nenhuma contestação" texto="Para contestar um valor, abra a fatura e use Contestar valor, no relatório." />;
+  return <Card className="grid gap-3">{itens.map((item) => <CartaoContestacao key={item.id} item={item} comFatura />)}</Card>;
+}
+
+/**
+ * Contestação na ficha da fatura: a empresa marca as linhas do relatório que não concordam, explica o motivo e
+ * acompanha a resposta da DNA Work (que responde pelo sistema interno).
+ */
+export function ContestacaoFatura({ id }: { id: string }) {
+  const queryClient = useQueryClient();
+  const dados = useQuery({
+    queryKey: ["contestacao-fatura", id],
+    queryFn: () => api<{ podeContestar: boolean; valorFatura: number | null; linhas: Array<{ indice: number; nome: string; cargo: string; modalidade: string; valor: number }>; contestacoes: Contestacao[] }>(`/api/v1/empresa/faturas/${id}/contestacoes`),
+  });
+  const [aberto, setAberto] = useState(false);
+  // Linhas marcadas: o comentário e o valor que a empresa acha certo (texto como digitado, "110" ou "110,50").
+  const [marcadas, setMarcadas] = useState<Record<number, { comentario: string; valor: string }>>({});
+  const [motivo, setMotivo] = useState("");
+  const enviar = useMutation({
+    mutationFn: () => api("/api/v1/empresa/faturas/" + id + "/contestacoes", {
+      method: "POST",
+      body: JSON.stringify({
+        motivo,
+        linhas: Object.entries(marcadas).map(([indice, linha]) => ({ indice: Number(indice), comentario: linha.comentario, valorSugerido: valorDigitado(linha.valor) })),
+      }),
+    }),
+    onSuccess: async () => {
+      setAberto(false); setMarcadas({}); setMotivo("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["contestacao-fatura", id] }),
+        queryClient.invalidateQueries({ queryKey: ["faturas-empresa"] }),
+        queryClient.invalidateQueries({ queryKey: ["contestacoes-empresa"] }),
+      ]);
+    },
+  });
+  const info = dados.data?.data;
+  if (!info) return null;
+  const erros = enviar.error instanceof ApiError ? enviar.error.campos : undefined;
+  return (
+    <Card className="grid gap-4">
+      <CardTitulo
+        titulo="Contestação"
+        subtitulo="Não concorda com algum valor? Aponte as linhas e explique. A DNA Work analisa e responde aqui."
+        acao={info.podeContestar && !aberto ? <Button type="button" variant="secondary" onClick={() => setAberto(true)}>Contestar valor</Button> : undefined}
+      />
+      {aberto ? (
+        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); enviar.mutate(); }}>
+          {info.linhas.length ? (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-sm font-semibold text-ink">Quais linhas você contesta?</legend>
+              {erros?.linhas ? <p role="alert" className="text-[13px] font-medium text-danger">{erros.linhas}</p> : null}
+              {info.linhas.map((linha) => {
+                const marcada = linha.indice in marcadas;
+                return (
+                  <div key={linha.indice} className="grid gap-2 rounded-[10px] border border-line px-3 py-2">
+                    <label className="flex cursor-pointer flex-wrap items-center gap-3 text-sm">
+                      <input type="checkbox" checked={marcada} onChange={() => setMarcadas((atual) => {
+                        const copia = { ...atual };
+                        if (marcada) delete copia[linha.indice]; else copia[linha.indice] = { comentario: "", valor: "" };
+                        return copia;
+                      })} />
+                      <span className="min-w-0 flex-1"><span className="font-semibold text-ink">{linha.nome}</span> <span className="text-muted">· {linha.cargo} · {linha.modalidade}</span></span>
+                      <span className="font-semibold tabular-nums text-ink">{reaisNum(linha.valor)}</span>
+                    </label>
+                    {marcada ? (
+                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
+                        <Input aria-label={`O que está errado na linha de ${linha.nome}`} value={marcadas[linha.indice].comentario} maxLength={500} placeholder="O que está errado? (ex.: já foi desligado em outubro)"
+                          onChange={(event) => setMarcadas((atual) => ({ ...atual, [linha.indice]: { ...atual[linha.indice], comentario: event.target.value } }))} />
+                        <Input aria-label={`Valor correto para ${linha.nome}`} inputMode="decimal" value={marcadas[linha.indice].valor} maxLength={12} placeholder="Valor correto (R$)"
+                          onChange={(event) => setMarcadas((atual) => ({ ...atual, [linha.indice]: { ...atual[linha.indice], valor: event.target.value.replace(/[^0-9.,]/g, "") } }))} />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </fieldset>
+          ) : null}
+          {(() => {
+            const ajustes = Object.entries(marcadas).map(([indice, linha]) => ({ original: info.linhas.find((item) => item.indice === Number(indice))?.valor ?? 0, novo: valorDigitado(linha.valor) })).filter((linha) => linha.novo !== null);
+            if (!ajustes.length || info.valorFatura == null) return null;
+            const total = info.valorFatura - ajustes.reduce((soma, linha) => soma + linha.original - (linha.novo ?? 0), 0);
+            return <p className="text-sm text-muted">Com os valores que você colocou, a fatura ficaria em <strong className="text-ink">{reaisNum(Math.max(0, total))}</strong> (hoje {reaisNum(info.valorFatura)}).</p>;
+          })()}
+          <Field label="Observação geral (opcional)" erro={erros?.motivo}>
+            <Textarea rows={3} value={motivo} maxLength={2000} onChange={(event) => setMotivo(event.target.value)} placeholder="Se já explicou em cada linha, não precisa repetir. Use aqui só para algo que não está nas linhas." />
+          </Field>
+          {enviar.isError && !erros ? <Alerta>{enviar.error instanceof ApiError ? enviar.error.message : "Não foi possível enviar a contestação."}</Alerta> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setAberto(false)} disabled={enviar.isPending}>Cancelar</Button>
+            <Button type="submit" disabled={enviar.isPending}>{enviar.isPending ? "Enviando…" : "Enviar contestação"}</Button>
+          </div>
+        </form>
+      ) : null}
+      {info.contestacoes.length ? <div className="grid gap-3">{info.contestacoes.map((item) => <CartaoContestacao key={item.id} item={item} />)}</div>
+        : !aberto ? <p className="text-sm text-muted">Nenhuma contestação nesta fatura.</p> : null}
     </Card>
   );
 }

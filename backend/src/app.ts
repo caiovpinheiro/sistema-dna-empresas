@@ -19,6 +19,7 @@ import { PortalDadosService } from "./services/portal-dados.service.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
 import { RepPService } from "./services/rep-p.service.js";
+import { ContestacaoService } from "./services/contestacao.service.js";
 import { EMPRESA, PermissoesPontoService as Perm, type Acesso, type Permissao } from "./services/permissoes-ponto.service.js";
 
 const COOKIE = "dnawork_empresa";
@@ -79,6 +80,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const ponto = new PontoColaboradorService(db);
   const permissoes = new Perm(db);
   const repP = new RepPService(db, config);
+  const contestacao = new ContestacaoService(db);
   const cadastro = new CadastroPublicoService(db, {
     googleMapsKey: config.GOOGLE_MAPS_API_KEY,
     avisar: (mensagem, extra) => app.log.warn(extra ?? {}, mensagem),
@@ -369,6 +371,17 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.get("/api/v1/empresa/seguro", async (request) => ({ success: true, data: await dados.seguro(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/calendario", async (request) => ({ success: true, data: await dados.calendario(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/holerites", async (request) => ({ success: true, data: await dados.holerites(request.user.sub, request.user.empresaId!) }));
+  // Contestação do valor da fatura: a empresa aponta as linhas do relatório e o motivo; a DNA Work responde no interno.
+  app.get("/api/v1/empresa/faturas/:id/contestacoes", async (request) => ({ success: true, data: await contestacao.daFatura(request.user.empresaId!, idDe(request)) }));
+  app.post("/api/v1/empresa/faturas/:id/contestacoes", async (request) => {
+    const body = ler(z.object({
+      motivo: z.string().max(4000),
+      valorEsperado: z.number().nonnegative().nullable().optional(),
+      linhas: z.array(z.object({ indice: z.number().int().min(0).max(1000), comentario: z.string().max(1000).optional(), valorSugerido: z.number().nonnegative().max(1_000_000).nullable().optional() })).max(400).optional(),
+    }), request.body);
+    return { success: true, data: await contestacao.criar(request.user.empresaId!, request.user.sub, idDe(request), body) };
+  });
+  app.get("/api/v1/empresa/contestacoes", async (request) => ({ success: true, data: await contestacao.doEmpresa(request.user.empresaId!) }));
   app.get("/api/v1/empresa/faturas", async (request) => {
     const situacao = ler(z.object({ situacao: z.enum(["aberta", "paga", "todas"]).optional() }), request.query).situacao ?? "aberta";
     return { success: true, data: await dados.faturas(request.user.sub, request.user.empresaId!, situacao) };

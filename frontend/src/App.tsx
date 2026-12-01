@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Briefcase, Building2, CalendarDays, CalendarX, ChevronDown, Clock, FileBarChart, Folder, IdCard, LayoutDashboard,
-  KeyRound, Lock, LogOut, Menu, MessageSquarePlus, Plus, Receipt, Settings, Timer, User, UserCheck, UserCog, UserSearch, Users, Wallet, X, type LucideIcon,
+  Briefcase, Building2, CalendarDays, CalendarX, ChevronDown, Clock, FileBarChart, FileWarning, Folder, IdCard, LayoutDashboard,
+  KeyRound, Lock, LogOut, Menu, MessageSquarePlus, Plus, Receipt, Send, Settings, ShieldCheck, Timer, User, UserCheck, UserCog, UserSearch, Users, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CadastroPage } from "./pages/cadastro";
-import { Consulta, Faturas, Ficha, Inicio } from "./pages/consultas";
+import { Consulta, ContestacaoFatura, Faturas, Ficha, Inicio } from "./pages/consultas";
 import { ColaboradorNovo, ColaboradoresPonto, FeriadoNovo, Formulario, Listagem, RelatorioPonto, RelatorioPontoColaborador } from "./pages/ponto";
 import { CancelarVaga, VagaNova, VagasPage, linkAbrirVaga, type TipoVaga } from "./pages/vagas";
 import { PontoLoginPage, PontoPage } from "./pages/ponto-colaborador";
@@ -121,7 +121,7 @@ function Portal({ sessao }: { sessao: Sessao }) {
 
   const nav = (expandido: boolean, fechar: () => void) => (
     <nav className="menu-sem-barra mt-4 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1" aria-label="Menu da empresa">
-      <ul className="grid gap-1.5">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
         <li>
           <ItemLink href="/dashboard" label="Início" icone={LayoutDashboard} ativo={pathname === "/dashboard"} expandido={expandido} onNavigate={fechar} />
         </li>
@@ -164,7 +164,7 @@ function Portal({ sessao }: { sessao: Sessao }) {
           onMouseLeave={() => setHover(false)}
           onFocus={() => setHover(true)}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHover(false); }}
-          className={`fixed inset-y-0 left-0 z-40 overflow-hidden transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${hover ? "w-[272px] shadow-pop" : "w-[76px]"}`}
+          className={`fixed inset-y-0 left-0 z-40 overflow-hidden transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${hover ? "w-[288px] shadow-pop" : "w-[76px]"}`}
         >
           {corpoMenu(hover, () => setHover(false), false)}
         </aside>
@@ -249,15 +249,16 @@ function Marca({ expandido, onNavigate }: { expandido: boolean; onNavigate?: () 
 }
 
 const rotuloMenu = (expandido: boolean) =>
-  `min-w-0 flex-1 truncate whitespace-nowrap pr-3 text-left transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${expandido ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-2 opacity-0"}`;
+  `min-w-0 flex-1 truncate whitespace-nowrap pr-2 text-left transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${expandido ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-2 opacity-0"}`;
 
 function ItemLink({ href, label, icone: Icone, ativo, expandido, onNavigate, nivel = 0 }: { href: string; label: string; icone: LucideIcon; ativo: boolean; expandido: boolean; onNavigate: () => void; nivel?: number }) {
   if (nivel > 0) {
     return (
       <Link to={href} onClick={onNavigate} title={label} aria-current={ativo ? "page" : undefined}
-        className={`flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] leading-5 transition-colors duration-200 ${ativo ? "bg-brand-raised font-semibold text-on-brand" : "font-medium text-on-brand-muted hover:bg-white/[0.08] hover:text-on-brand"}`}>
-        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${ativo ? "bg-primary" : "bg-on-brand-muted/60"}`} />
-        <span className="min-w-0 truncate">{label}</span>
+        className={`flex min-h-10 w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[14px] leading-5 transition-colors duration-200 ${ativo ? "bg-brand-raised font-semibold text-on-brand" : "font-medium text-on-brand-muted hover:bg-white/[0.08] hover:text-on-brand"}`}>
+        <Icone size={17} aria-hidden="true" className={`shrink-0 ${ativo ? "text-primary" : ""}`} />
+        {/* Nome comprido (ex.: Candidatos Encaminhados) quebra em duas linhas em vez de sumir com "…". */}
+        <span className="min-w-0 break-words">{label}</span>
       </Link>
     );
   }
@@ -287,19 +288,34 @@ function Ramo({ item, ativo, expandido, onNavigate, nivel = 0 }: { item: ItemMen
     return <li><ItemLink href={destinoDoLink(item.link)} label={item.label} icone={Icon} ativo={marcadoEm(item)} expandido={expandido} onNavigate={onNavigate} nivel={nivel} /></li>;
   }
   const temAtivo = marcadoEm(item);
+  const filhos = open && expandido ? (
+    <ul className={`nav-sub grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 border-l border-white/10 ${nivel === 0 ? "ml-6 pl-2.5" : "ml-4 pl-1.5"}`}>
+      {item.children.map((filho) => <Ramo key={filho.id} item={filho} ativo={ativo} expandido={expandido} onNavigate={onNavigate} nivel={nivel + 1} />)}
+    </ul>
+  ) : null;
+  // Grupo dentro de um grupo (ex.: Recrutamento › Relatórios): mesmo tamanho dos subitens, com ícone e seta.
+  if (nivel > 0) {
+    return (
+      <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}
+          className={`flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-[14px] leading-5 transition-colors duration-200 hover:bg-white/[0.08] hover:text-on-brand ${temAtivo ? "font-semibold text-on-brand" : "font-medium text-on-brand-muted"}`}>
+          <Icon size={17} aria-hidden="true" className={`shrink-0 ${temAtivo ? "text-primary" : ""}`} />
+          <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+          <ChevronDown size={15} aria-hidden="true" className={`shrink-0 transition duration-200 ${open ? "" : "-rotate-90"}`} />
+        </button>
+        {filhos}
+      </li>
+    );
+  }
   return (
-    <li className="grid gap-1">
+    <li className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
       <button type="button" aria-expanded={open && expandido} title={expandido ? undefined : item.label} aria-label={expandido ? undefined : item.label} onClick={() => setOpen((value) => !value)}
         className={`flex h-12 w-full items-center rounded-[12px] transition-colors duration-200 hover:bg-white/[0.08] hover:text-on-brand ${temAtivo ? "text-on-brand" : "text-on-brand-muted"}`}>
         <span className={`grid h-12 w-12 shrink-0 place-items-center ${temAtivo ? "text-primary" : ""}`}><Icon size={20} /></span>
         <span className={`${rotuloMenu(expandido)} text-[15px] font-medium leading-[22px]`}>{item.label}</span>
-        <ChevronDown size={16} className={`mr-3 shrink-0 transition duration-200 ${expandido ? "opacity-100" : "w-0 opacity-0"} ${open ? "" : "-rotate-90"}`} />
+        <ChevronDown size={16} className={`mr-2.5 shrink-0 transition duration-200 ${expandido ? "opacity-100" : "w-0 opacity-0"} ${open ? "" : "-rotate-90"}`} />
       </button>
-      {open && expandido ? (
-        <ul className="nav-sub ml-6 grid gap-0.5 border-l border-white/10 pl-2.5">
-          {item.children.map((filho) => <Ramo key={filho.id} item={filho} ativo={ativo} expandido={expandido} onNavigate={onNavigate} nivel={nivel + 1} />)}
-        </ul>
-      ) : null}
+      {filhos}
     </li>
   );
 }
@@ -577,7 +593,7 @@ function telaInterna(pathname: string) {
     const achou = pathname.match(regra);
     if (achou?.[1]) {
       const id = achou[1];
-      return (
+      const ficha = (
         <Ficha
           caminho={`/api/v1/empresa/detalhe/${tipo}/${encodeURIComponent(id)}`}
           voltar={voltar}
@@ -585,6 +601,8 @@ function telaInterna(pathname: string) {
           acao={tipo === "vaga" ? (situacao) => <CancelarVaga id={id} situacao={situacao} /> : undefined}
         />
       );
+      // Fatura: abaixo do relatório, a contestação do valor e o acompanhamento da resposta.
+      return tipo === "fatura" ? <div className="grid grid-cols-[minmax(0,1fr)] gap-5">{ficha}<ContestacaoFatura id={id} /></div> : ficha;
     }
   }
   return null;
@@ -657,6 +675,10 @@ const ICONES: Array<[RegExp, LucideIcon]> = [
   [/solicita/, MessageSquarePlus],
   [/escala/, CalendarDays],
   [/feriado/, CalendarX],
+  [/encaminhad/, Send],
+  [/seguro/, ShieldCheck],
+  [/documento/, FileWarning],
+  [/calend/, CalendarDays],
   [/relat/, FileBarChart],
   [/holerite/, Receipt],
   [/fatura|financ/, Wallet],
