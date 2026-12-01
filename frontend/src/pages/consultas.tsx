@@ -574,7 +574,9 @@ export function Ficha({ caminho, voltar, rotuloVoltar = "Voltar", acao }: {
               {dados.campos.filter((campo) => campo.valor !== "—" && !longos(campo)).map((campo) => (
                 <div key={campo.rotulo} className="border-b border-line px-4 py-3">
                   <dt className="text-xs font-medium text-muted">{campo.rotulo}</dt>
-                  <dd className="mt-0.5 text-sm font-semibold text-ink">{campo.valor}</dd>
+                  <dd className="mt-0.5 break-words text-sm font-semibold text-ink">
+                    {/^https?:\/\/\S+$/i.test(campo.valor) ? <a href={campo.valor} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-link underline-offset-2 hover:underline">Abrir <ExternalLink size={13} /></a> : campo.valor}
+                  </dd>
                 </div>
               ))}
             </dl>

@@ -17,6 +17,11 @@ const envSchema = z.object({
     .transform((value) => value === "true"),
   INTERNO_API_URL: z.string().optional().default(""),
   SERVICE_TOKEN: z.string().optional().default(""),
+  /**
+   * Chave do n8n para mandar candidatos com entrevista agendada (POST /api/v1/integracao/candidatos). Vai no cabeçalho
+   * x-api-key ou Authorization: Bearer. Vazia, a rota fica desligada (503). Mínimo de 32 caracteres.
+   */
+  N8N_TOKEN: z.string().optional().default("").refine((valor) => !valor || valor.length >= 32, "N8N_TOKEN curto demais"),
   /** Mesma chave do interno (Geocoding API). Só no servidor. Sem ela, empresa nova fica pendente de grupo. */
   GOOGLE_MAPS_API_KEY: z.string().optional().default(""),
   /**

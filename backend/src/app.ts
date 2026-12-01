@@ -20,6 +20,7 @@ import { PontoColaboradorService } from "./services/ponto-colaborador.service.js
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
 import { RepPService } from "./services/rep-p.service.js";
 import { ContestacaoService } from "./services/contestacao.service.js";
+import { CandidatosCrmService, tokenDoN8n } from "./services/candidatos-crm.service.js";
 import { EMPRESA, PermissoesPontoService as Perm, type Acesso, type Permissao } from "./services/permissoes-ponto.service.js";
 
 const COOKIE = "dnawork_empresa";
@@ -72,7 +73,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     trustProxy: (_endereco: string, salto: number) => salto === 0,
     logger: process.env.NODE_ENV === "test" ? false : {
       level: "info",
-      redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password", "req.body.pin", "req.headers.x-service-token"],
+      redact: ["req.headers.authorization", "req.headers.cookie", "req.body.password", "req.body.pin", "req.headers.x-service-token", "req.headers.x-api-key"],
     },
   });
   const portal = new PortalEmpresaService(db);
@@ -81,6 +82,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const permissoes = new Perm(db);
   const repP = new RepPService(db, config);
   const contestacao = new ContestacaoService(db);
+  const candidatosCrm = new CandidatosCrmService(db);
   const cadastro = new CadastroPublicoService(db, {
     googleMapsKey: config.GOOGLE_MAPS_API_KEY,
     avisar: (mensagem, extra) => app.log.warn(extra ?? {}, mensagem),
@@ -141,7 +143,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const crua = request.url.split("?")[0];
     let url = request.routeOptions?.url ?? crua;
     if (!request.routeOptions?.url) { try { url = decodeURIComponent(crua); } catch { url = crua; } }
-    if (request.method === "OPTIONS" || url === "/health" || url === "/api/v1/empresa/login" || url === "/api/v1/ponto/login" || url === "/api/v1/servico/ping" || url === "/api/v1/servico/interno" || url.startsWith("/api/v1/publico/cadastro")) return;
+    if (request.method === "OPTIONS" || url === "/health" || url === "/api/v1/empresa/login" || url === "/api/v1/ponto/login" || url === "/api/v1/servico/ping" || url === "/api/v1/servico/interno" || url === "/api/v1/integracao/candidatos" || url.startsWith("/api/v1/publico/cadastro")) return;
     if (url.startsWith("/api/v1/ponto")) {
       await autenticarPonto(app, request);
       await conferirSessao(request.pontoColaborador!.jti);
@@ -231,6 +233,16 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     if (!config.INTERNO_API_URL) throw new AppError(503, "SERVICO_NAO_CONFIGURADO", "INTERNO_API_URL não está definido.");
     const interno = await pingServico(config.INTERNO_API_URL, config.SERVICE_TOKEN);
     return { success: true, data: interno };
+  });
+
+  // n8n (fluxo do CRM): entrevista agendada manda o candidato para a empresa ver em "Candidatos encaminhados". Mesma
+  // chave id_externo atualiza (remarca, cancela, muda a situação) em vez de duplicar.
+  app.post("/api/v1/integracao/candidatos", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (request, reply) => {
+    if (!config.N8N_TOKEN) throw new AppError(503, "INTEGRACAO_DESLIGADA", "N8N_TOKEN não está definido.");
+    if (!tokenDoN8n(request.headers, config.N8N_TOKEN)) throw new AppError(401, "INTEGRACAO_NEGADA", "Chave da integração inválida.");
+    const resultado = await candidatosCrm.receber(candidatosCrm.ler(request.body));
+    request.log.info({ id: resultado.id, empresa: resultado.id_empresa, novo: resultado.novo }, "candidato do CRM recebido");
+    return reply.code(resultado.novo ? 201 : 200).send({ success: true, data: resultado });
   });
 
   app.post("/api/v1/empresa/login", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {

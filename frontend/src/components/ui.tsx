@@ -229,6 +229,15 @@ const tomDoValor: Record<string, Tom> = {
   vencida: "danger",
   recusada: "danger",
   almoco: "forte",
+  // Candidatos encaminhados para entrevista (interno e CRM).
+  agendada: "info",
+  remarcada: "warning",
+  encaminhado: "info",
+  compareceu: "success",
+  aprovado: "success",
+  cancelada: "neutral",
+  faltou: "danger",
+  reprovado: "danger",
 };
 
 /** Selo de situação ou modalidade. O tom sai do texto normalizado (Aberta, Estágio, CLT…) ou de `tom`. */

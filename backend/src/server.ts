@@ -4,6 +4,7 @@ import { buildEmpresaApp } from "./app.js";
 import { criarTabelaAcesso, limparAcessosAntigos } from "./lib/registro-acesso.js";
 import { iniciarMonitorRep } from "./lib/monitor-rep.js";
 import { criarTabelaContestacao } from "./services/contestacao.service.js";
+import { criarTabelaCandidatosCrm } from "./services/candidatos-crm.service.js";
 
 const config = loadEmpresaConfig();
 const db = createPool(config);
@@ -120,6 +121,8 @@ try {
 }
 // Contestação de fatura pela empresa (respondida pelo interno).
 await criarTabelaContestacao(db);
+// Candidatos com entrevista agendada que o CRM manda pelo n8n.
+await criarTabelaCandidatosCrm(db);
 // Registro de acesso (Marco Civil, art. 15): tabela própria, apagada depois de 6 meses. Limpa ao subir e uma vez por dia.
 await criarTabelaAcesso(db);
 const limparAcessos = () => limparAcessosAntigos(db).catch((error) => console.warn("limpeza do registro de acesso falhou", (error as Error).message));

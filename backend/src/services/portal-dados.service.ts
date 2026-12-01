@@ -2,6 +2,7 @@ import { gravarEmpregado, gravarEmpregador, travarEmpresa } from "../lib/afd-reg
 import crypto from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { AppError } from "../lib/errors.js";
+import { CandidatosCrmService, PREFIXO_CRM } from "./candidatos-crm.service.js";
 import { cpfValido, dataIsoValida, proximoId } from "../lib/validacao.js";
 import { problemaNasFerias, somarDias } from "../lib/ferias.js";
 import { postServico } from "../lib/servico.js";
@@ -2474,7 +2475,10 @@ export class PortalDadosService {
       order by e.data desc nulls last
       limit 200
     `, [empresaId]);
-    return rows.rows;
+    // Junto, os candidatos que o CRM mandou pelo n8n (entrevista agendada). Mais recentes primeiro pela entrevista.
+    const crm = await new CandidatosCrmService(this.db).daEmpresa(empresaId);
+    const chave = (linha: { data?: unknown; data_entrevista?: unknown }) => String(linha.data_entrevista || linha.data || "").replaceAll("/", "-");
+    return [...crm, ...rows.rows].sort((a, b) => chave(b).localeCompare(chave(a))).slice(0, 400);
   }
 
   async documentos(usuarioId: string, empresaId: string) {
@@ -2550,6 +2554,7 @@ export class PortalDadosService {
     if (tipo === "usuario") return this.detalheUsuario(empresaId, id);
     if (tipo === "holerite") return this.detalheHolerite(empresaId, id);
     if (tipo === "fatura") return this.detalheFatura(empresaId, id);
+    if (tipo === "encaminhamento" && id.startsWith(PREFIXO_CRM)) return new CandidatosCrmService(this.db).ficha(empresaId, id);
     if (tipo === "encaminhamento") return this.detalheEncaminhamento(empresaId, id);
     if (tipo === "documento" || tipo === "seguro") return this.detalheContrato(empresaId, id, tipo);
     if (tipo === "calendario") return this.detalheCalendario(empresaId, id);
