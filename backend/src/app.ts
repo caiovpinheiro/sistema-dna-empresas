@@ -381,6 +381,8 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     }), request.body);
     return { success: true, data: await contestacao.criar(request.user.empresaId!, request.user.sub, idDe(request), body) };
   });
+  // Relatório "Em conferência" aprovado pela empresa: o boleto (e a nota) sai na hora pelo interno.
+  app.post("/api/v1/empresa/faturas/:id/aprovar", async (request) => ({ success: true, data: await dados.aprovarFatura(request.user.sub, request.user.empresaId!, idDe(request), request.user.email) }));
   app.get("/api/v1/empresa/contestacoes", async (request) => ({ success: true, data: await contestacao.doEmpresa(request.user.empresaId!) }));
   app.get("/api/v1/empresa/faturas", async (request) => {
     const situacao = ler(z.object({ situacao: z.enum(["aberta", "paga", "todas"]).optional() }), request.query).situacao ?? "aberta";

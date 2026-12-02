@@ -48,12 +48,24 @@ export class ContestacaoService {
 
   private async cobranca(empresaId: string, idCobranca: string) {
     if (!/^[0-9a-f-]{36}$/i.test(idCobranca)) throw new AppError(404, "FATURA_NAO_ENCONTRADA", "Fatura não encontrada.");
-    const linha = (await this.db.query<{ id: string; descricao: string | null; valor: string; vencimento: string | null; situacao: string; itens: ItemRelatorio[] | null }>(`
-      select id::text, descricao, valor::text, vencimento::text, situacao, itens
+    type Alvo = { id: string; descricao: string | null; valor: string; vencimento: string | null; situacao: string; itens: ItemRelatorio[] | null; conferencia: boolean };
+    const linha = (await this.db.query<Alvo>(`
+      select id::text, descricao, valor::text, vencimento::text, situacao, itens, false as conferencia
       from dna_work.cobranca_asaas where id::text = $1 and id_empresa = $2
-    `, [idCobranca, empresaId])).rows[0];
+    `, [idCobranca, empresaId])).rows[0] ?? await this.conferencia(empresaId, idCobranca);
     if (!linha) throw new AppError(404, "FATURA_NAO_ENCONTRADA", "Fatura não encontrada.");
     return linha;
+  }
+
+  /** Relatório em conferência (enviado antes do boleto): a empresa também pode contestar. */
+  private async conferencia(empresaId: string, id: string) {
+    const existe = (await this.db.query<{ ok: string | null }>("select to_regclass('dna_work.faturamento_conferencia')::text as ok")).rows[0]?.ok;
+    if (!existe) return undefined;
+    return (await this.db.query<{ id: string; descricao: string | null; valor: string; vencimento: string | null; situacao: string; itens: ItemRelatorio[] | null; conferencia: boolean }>(`
+      select id::text, 'Faturamento ' || mes || '/' || ano as descricao, valor::text, null::text as vencimento,
+             case when situacao = 'aguardando' then 'aberta' else 'cancelada' end as situacao, itens, true as conferencia
+      from dna_work.faturamento_conferencia where id::text = $1 and id_empresa = $2
+    `, [id, empresaId])).rows[0];
   }
 
   private formatar(linha: Record<string, unknown>) {
@@ -74,11 +86,15 @@ export class ContestacaoService {
   }
 
   private async listar(empresaId: string, idCobranca?: string) {
+    const conferencia = Boolean((await this.db.query<{ ok: string | null }>("select to_regclass('dna_work.faturamento_conferencia')::text as ok")).rows[0]?.ok);
     const rows = (await this.db.query(`
       select fc.id::text, fc.id_cobranca::text, fc.itens, fc.motivo, fc.valor_esperado::text, fc.valor_aceito::text, fc.situacao, fc.resposta,
-             fc.criado_em::text, fc.respondido_em::text, c.descricao, c.valor::text as valor_fatura
+             fc.criado_em::text, fc.respondido_em::text,
+             ${conferencia ? "coalesce(c.descricao, 'Faturamento ' || cf.mes || '/' || cf.ano)" : "c.descricao"} as descricao,
+             ${conferencia ? "coalesce(c.valor, cf.valor)" : "c.valor"}::text as valor_fatura
       from dna_work.fatura_contestacao fc
       left join dna_work.cobranca_asaas c on c.id = fc.id_cobranca
+      ${conferencia ? "left join dna_work.faturamento_conferencia cf on cf.id = fc.id_cobranca" : ""}
       where fc.id_empresa = $1 ${idCobranca ? "and fc.id_cobranca::text = $2" : ""}
       order by fc.criado_em desc
     `, idCobranca ? [empresaId, idCobranca] : [empresaId])).rows;
@@ -92,6 +108,9 @@ export class ContestacaoService {
     const aberta = contestacoes.find((item) => SITUACOES_ABERTAS.includes(item.situacao));
     return {
       podeContestar: cobranca.situacao !== "cancelada" && !aberta,
+      // Relatório em conferência (ainda sem boleto): sem contestação esperando resposta, a empresa pode aprovar e gerar o boleto.
+      emConferencia: cobranca.conferencia,
+      podeAprovar: cobranca.conferencia && cobranca.situacao === "aberta" && !aberta,
       valorFatura: Number(cobranca.valor),
       linhas: (cobranca.itens ?? []).map((item, indice) => ({
         indice, nome: item.nome ?? "", cargo: item.cargo ?? "", modalidade: item.modalidade ?? "", valor: Number(item.valor ?? 0),

@@ -329,7 +329,7 @@ export function Faturas() {
   const linhas = lista.data?.data ?? [];
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <CabecalhoPagina titulo="Faturas" descricao="Boletos da DNA Work para esta empresa. Nas abertas, use Pagar para abrir o boleto ou o Pix." />
+      <CabecalhoPagina titulo="Faturas" descricao="Boletos da DNA Work para esta empresa. Nas abertas, use Pagar para abrir o boleto ou o Pix. As faturas em conferência ainda não têm boleto: confira o relatório e, se algo estiver errado, conteste." />
       <FiltroChips rotulo="Situação da fatura" valor={situacao} onChange={setSituacao} opcoes={[{ id: "aberta", rotulo: "Abertas" }, { id: "paga", rotulo: "Pagas" }, { id: "todas", rotulo: "Todas" }, { id: "contestacoes", rotulo: "Contestações" }]} />
       {situacao === "contestacoes" ? <MinhasContestacoes /> : null}
       {situacao !== "contestacoes" && lista.isError ? <Alerta>Não foi possível carregar as faturas.</Alerta> : null}
@@ -343,12 +343,12 @@ export function Faturas() {
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[16px] bg-orange-50 text-link"><Wallet size={18} /></span>
                 <div className="min-w-0 flex-1">
                   <Link to={`/faturas/${linha.id}`} className="block truncate font-semibold text-ink hover:text-link">{linha.competencia || "Fatura"}</Link>
-                  <p className="text-xs text-muted">Vencimento {dataBr(linha.vencimento)}{linha.pagamento ? ` · Pago em ${dataBr(linha.pagamento)}` : ""}</p>
+                  <p className="text-xs text-muted">{linha.situacao === "Em conferência" ? "Confira o relatório. O boleto vem depois." : <>Vencimento {dataBr(linha.vencimento)}{linha.pagamento ? ` · Pago em ${dataBr(linha.pagamento)}` : ""}</>}</p>
                 </div>
                 <p className="text-base font-bold tabular-nums text-ink">{linha.valor ? dinheiro(linha.valor) : "—"}</p>
-                <Badge value={linha.situacao}>{linha.situacao}</Badge>
+                <Badge value={linha.situacao} tom={linha.situacao === "Em conferência" ? "warning" : undefined}>{linha.situacao}</Badge>
                 {linha.contestacao ? <SeloContestacao situacao={linha.contestacao} /> : null}
-                {linha.relatorio ? <Link to={`/faturas/${linha.id}`} className={botao("secondary", "botao", "sm")}>Relatório</Link> : null}
+                {linha.relatorio ? <Link to={`/faturas/${linha.id}`} className={botao(linha.situacao === "Em conferência" ? "primary" : "secondary", "botao", "sm")}>{linha.situacao === "Em conferência" ? "Conferir relatório" : "Relatório"}</Link> : null}
                 {linha.situacao === "Aberta" && linha.link ? (
                   <a className={botao("primary", "botao h-9")} href={linha.link} target="_blank" rel="noreferrer">Pagar <ExternalLink size={14} /></a>
                 ) : null}
@@ -501,7 +501,7 @@ export function ContestacaoFatura({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const dados = useQuery({
     queryKey: ["contestacao-fatura", id],
-    queryFn: () => api<{ podeContestar: boolean; valorFatura: number | null; linhas: Array<{ indice: number; nome: string; cargo: string; modalidade: string; valor: number }>; contestacoes: Contestacao[] }>(`/api/v1/empresa/faturas/${id}/contestacoes`),
+    queryFn: () => api<{ podeContestar: boolean; emConferencia?: boolean; podeAprovar?: boolean; valorFatura: number | null; linhas: Array<{ indice: number; nome: string; cargo: string; modalidade: string; valor: number }>; contestacoes: Contestacao[] }>(`/api/v1/empresa/faturas/${id}/contestacoes`),
   });
   const [aberto, setAberto] = useState(false);
   // Linhas marcadas: o comentário e o valor que a empresa acha certo (texto como digitado, "110" ou "110,50").
@@ -524,10 +524,52 @@ export function ContestacaoFatura({ id }: { id: string }) {
       ]);
     },
   });
+  const [confirmando, setConfirmando] = useState(false);
+  const aprovar = useMutation({
+    mutationFn: () => api<{ url: string; vencimento: string | null; valor: number }>(`/api/v1/empresa/faturas/${id}/aprovar`, { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      setConfirmando(false);
+      await queryClient.invalidateQueries({ queryKey: ["faturas-empresa"] });
+    },
+  });
   const info = dados.data?.data;
+  if (aprovar.data?.data) {
+    const boleto = aprovar.data.data;
+    return (
+      <Card className="grid gap-3">
+        <CardTitulo titulo="Boleto gerado" subtitulo={`Relatório aprovado. O boleto de ${reaisNum(boleto.valor)}${boleto.vencimento ? `, com vencimento em ${dataBr(boleto.vencimento)}` : ""}, já está em Faturas. A nota fiscal sai junto.`} />
+        <div className="flex flex-wrap gap-2">
+          <a href={boleto.url} target="_blank" rel="noreferrer" className={botao("primary", "botao")}><ExternalLink size={15} aria-hidden="true" /> Abrir boleto</a>
+          <Link to="/faturas" className={botao("secondary", "botao")}>Ver faturas</Link>
+        </div>
+      </Card>
+    );
+  }
   if (!info) return null;
   const erros = enviar.error instanceof ApiError ? enviar.error.campos : undefined;
   return (
+    <>
+    {info.emConferencia ? (
+      <Card className="grid gap-3">
+        <CardTitulo
+          titulo="Está tudo certo?"
+          subtitulo={info.podeAprovar
+            ? "Se o relatório está certo, aprove e o boleto sai na hora, com a nota fiscal. Se algo está errado, conteste o valor abaixo."
+            : "A sua contestação está com a DNA Work. Depois da resposta, você aprova o relatório aqui e o boleto sai na hora."}
+          acao={info.podeAprovar && !confirmando ? <Button type="button" onClick={() => { aprovar.reset(); setConfirmando(true); }}>Está certo, gerar boleto</Button> : undefined}
+        />
+        {confirmando ? (
+          <div className="grid gap-3 rounded-[10px] border border-line bg-sunken p-3">
+            <p className="text-sm text-ink">O boleto de <strong>{reaisNum(info.valorFatura ?? 0)}</strong> e a nota fiscal serão emitidos agora, com os valores deste relatório. Depois disso o valor não muda pelo portal.</p>
+            {aprovar.isError ? <Alerta>{aprovar.error instanceof ApiError ? aprovar.error.message : "Não foi possível gerar o boleto."}</Alerta> : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setConfirmando(false)} disabled={aprovar.isPending}>Cancelar</Button>
+              <Button type="button" onClick={() => aprovar.mutate()} disabled={aprovar.isPending}>{aprovar.isPending ? "Gerando boleto…" : "Confirmar e gerar boleto"}</Button>
+            </div>
+          </div>
+        ) : null}
+      </Card>
+    ) : null}
     <Card className="grid gap-4">
       <CardTitulo
         titulo="Contestação"
@@ -585,6 +627,7 @@ export function ContestacaoFatura({ id }: { id: string }) {
       {info.contestacoes.length ? <div className="grid gap-3">{info.contestacoes.map((item) => <CartaoContestacao key={item.id} item={item} />)}</div>
         : !aberto ? <p className="text-sm text-muted">Nenhuma contestação nesta fatura.</p> : null}
     </Card>
+    </>
   );
 }
 

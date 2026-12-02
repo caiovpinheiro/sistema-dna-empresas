@@ -2349,7 +2349,21 @@ export class PortalDadosService {
       where id_empresa = $1 and (tipo_fatura is null or tipo_fatura ilike 'padr%')
     `, [empresaId]);
     const jaVeioDoAsaas = new Set(novas.rows.map((item) => item.asaas).filter(Boolean));
+    const conferencias = await this.conferencias(empresaId);
     const lista = [
+      // Relatório enviado pelo interno antes do boleto: aparece como fatura "Em conferência" (sem link de pagamento).
+      ...conferencias.map((item) => ({
+        id: item.id,
+        valor: item.valor,
+        vencimento: null as string | null,
+        pagamento: null as string | null,
+        link: null as string | null,
+        situacao: "Em conferência",
+        competencia: `Faturamento ${item.mes}/${item.ano}`,
+        relatorio: true,
+        contestacao: item.contestacao,
+        notas: [] as Array<{ id: string; tipo: string | null }>,
+      })),
       ...novas.rows.map((item) => ({
         id: item.id,
         valor: item.valor,
@@ -2372,7 +2386,7 @@ export class PortalDadosService {
         relatorio: false,
         contestacao: null,
       })),
-    ].filter((item) => situacao === "todas" || (situacao === "paga" ? item.situacao === "Paga" : item.situacao === "Aberta"));
+    ].filter((item) => situacao === "todas" || (situacao === "paga" ? item.situacao === "Paga" : item.situacao !== "Paga"));
     return lista.sort((a, b) => String(b.vencimento ?? "").localeCompare(String(a.vencimento ?? "")));
   }
 
@@ -2822,6 +2836,39 @@ export class PortalDadosService {
     ]);
   }
 
+  /** Relatórios em conferência (enviados sem boleto) da empresa. A tabela é criada pelo interno; sem ela, nada. */
+  /**
+   * A empresa conferiu o relatório "Em conferência" e disse que está certo: o interno gera o boleto na hora
+   * (POST /api/v1/servico/faturamento/aprovar), o que também emite a nota fiscal, e devolve o link do boleto.
+   */
+  async aprovarFatura(usuarioId: string, empresaId: string, id: string, email = "") {
+    await this.garantir(usuarioId, empresaId);
+    const [conferencia] = /^[0-9a-f-]{36}$/i.test(id) ? await this.conferencias(empresaId, id) : [];
+    if (!conferencia) throw new AppError(404, "FATURA_NAO_ENCONTRADA", "Este relatório não está mais em conferência.");
+    if (conferencia.contestacao === "aberta" || conferencia.contestacao === "em_analise") {
+      throw new AppError(409, "CONTESTACAO_ABERTA", "A sua contestação ainda espera resposta da DNA Work. O boleto sai depois da resposta.");
+    }
+    if (!this.interno.url || !this.interno.token) throw new AppError(503, "INTERNO_FORA", "Não foi possível gerar o boleto agora. Tente mais tarde.");
+    const resposta = await postServico(this.interno.url, this.interno.token, "/api/v1/servico/faturamento/aprovar", { idConferencia: id, usuario: email }, 60000);
+    const dados = resposta.body?.data as { url?: string; vencimento?: string; valor?: number } | undefined;
+    if (resposta.status === 200 && dados?.url) return { url: dados.url, vencimento: dados.vencimento ?? null, valor: dados.valor ?? Number(conferencia.valor) };
+    if (resposta.status === 0) this.avisar("fatura: interno não respondeu ao aprovar", { empresaId, id });
+    throw new AppError(resposta.status >= 400 && resposta.status < 500 ? resposta.status : 502, resposta.body?.error?.code ?? "BOLETO_NAO_GERADO",
+      resposta.body?.error?.message ?? "Não foi possível gerar o boleto agora. Tente mais tarde.");
+  }
+
+  private async conferencias(empresaId: string, id?: string) {
+    const existe = (await this.db.query<{ ok: string | null }>("select to_regclass('dna_work.faturamento_conferencia')::text as ok")).rows[0]?.ok;
+    if (!existe) return [];
+    return (await this.db.query<{ id: string; mes: number; ano: number; valor: string; itens: unknown; enviado_em: string; contestacao: string | null }>(`
+      select cf.id::text, cf.mes, cf.ano, cf.valor::text, cf.itens, cf.enviado_em::text,
+             (select fc.situacao from dna_work.fatura_contestacao fc where fc.id_cobranca = cf.id order by fc.criado_em desc limit 1) as contestacao
+      from dna_work.faturamento_conferencia cf
+      where cf.id_empresa = $1 and cf.situacao = 'aguardando' ${id ? "and cf.id::text = $2" : ""}
+      order by cf.ano desc, cf.mes desc
+    `, id ? [empresaId, id] : [empresaId])).rows;
+  }
+
   private async detalheFatura(empresaId: string, id: string) {
     const comItens = await this.temItens();
     const nova = await this.db.query(`
@@ -2836,6 +2883,14 @@ export class PortalDadosService {
         ["Competência", linha.descricao], ["Vencimento", linha.vencimento], ["Valor", dinheiro(linha.valor)],
         ["Situação", linha.situacao === "paga" ? "Paga" : "Aberta"], ["Pagamento", linha.pagamento], ["Link", linha.url_pagamento],
       ], tabelaDoRelatorio(linha.itens));
+    }
+    const [conferencia] = /^[0-9a-f-]{36}$/i.test(id) ? await this.conferencias(empresaId, id) : [];
+    if (conferencia) {
+      const competencia = `Faturamento ${conferencia.mes}/${conferencia.ano}`;
+      return ficha(competencia, "Em conferência", [
+        ["Competência", competencia], ["Valor", dinheiro(conferencia.valor)], ["Situação", "Em conferência: confira o relatório. O boleto vem depois."],
+        ["Enviado em", conferencia.enviado_em],
+      ], tabelaDoRelatorio(conferencia.itens as never));
     }
     const antiga = await this.db.query(`
       select mes, ano, vencimento_fatura, valor_inicial, desconto, acressimo, valor_final, status_fatura, data_pg, forma_pg, url_pg
