@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Alerta, Badge, Button, Card, Field, Input, Textarea, Select } from "../components/ui";
 import { DnaWorkLogo } from "../components/dna-work-logo";
-import { CartaoAcesso, FundoLiquido } from "../components/fundo-liquido";
+import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido, tempoConfirmacao } from "../components/fundo-liquido";
 import { ApiError, api, baixar } from "../lib/api";
 
 type Registro = { id: number; data: string; entrada: string | null; saida: string | null; nsrEntrada: number | null; nsrSaida: number | null };
@@ -15,16 +15,30 @@ export function PontoLoginPage() {
   const [cpf, setCpf] = useState("");
   const [password, setPassword] = useState("");
   const [erro, setErro] = useState("");
+  const [entrou, setEntrou] = useState("");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const login = useMutation({
     mutationFn: () => api<{ nome: string }>("/api/v1/ponto/login", { method: "POST", body: JSON.stringify({ cpf, password }) }),
-    onSuccess: async () => {
+    onSuccess: async (resposta) => {
       await queryClient.invalidateQueries({ queryKey: ["sessao-ponto"] });
-      navigate("/ponto");
+      // Só o primeiro nome na saudação.
+      setEntrou((resposta.data.nome || "").trim().split(/\s+/)[0] || "colaborador");
     },
     onError: (error) => setErro(error instanceof ApiError ? error.message : "Falha no login."),
   });
+  useEffect(() => {
+    if (!entrou) return;
+    const timer = window.setTimeout(() => navigate("/ponto"), tempoConfirmacao("Login realizado", `Boas-vindas, ${entrou}.`));
+    return () => window.clearTimeout(timer);
+  }, [entrou, navigate]);
+  if (entrou) {
+    return (
+      <FundoLiquido>
+        <ConfirmacaoAcesso titulo="Login realizado" texto={`Boas-vindas, ${entrou}.`} />
+      </FundoLiquido>
+    );
+  }
   return (
     <FundoLiquido>
       <CartaoAcesso titulo="Bater ponto" subtitulo="Use seu CPF e a senha. No primeiro acesso, use a senha que a empresa passou.">

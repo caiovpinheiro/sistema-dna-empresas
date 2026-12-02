@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { DnaWorkLogo } from "./dna-work-logo";
+import { CheckSucesso, TextoDesfoque, duracaoDesfoque } from "./sucesso-animado";
 
 /**
  * Fundo das telas de acesso (login da empresa, login do ponto, troca de senha): azul institucional com os brilhos
@@ -28,17 +29,18 @@ export function CartaoAcesso({ titulo, subtitulo, children, className = "" }: { 
   );
 }
 
-/** Confirmação animada de acesso (substitui o vídeo antigo, que era roxo). */
+/** Confirmação animada de acesso, a mesma do fim do cadastro: check laranja que salta e texto que sai do desfoque. */
 export function ConfirmacaoAcesso({ titulo, texto }: { titulo: string; texto?: string }) {
   return (
-    <div className="grid w-full max-w-xs justify-items-center rounded-[24px] border border-line bg-surface px-6 py-8 text-center shadow-pop" role="status" aria-live="polite">
-      <svg viewBox="0 0 120 120" className="acesso-ok-circulo h-32 w-32" aria-hidden="true">
-        <circle cx="60" cy="60" r="48" fill="var(--surface-brand)" />
-        <circle className="acesso-ok-anel" cx="60" cy="60" r="48" fill="none" stroke="var(--primary)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 60 60)" />
-        <path className="acesso-ok-check" d="M40 61 l13 13 l27 -28" fill="none" stroke="var(--on-brand)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <p className="mt-4 font-display text-[20px] font-bold leading-[26px] text-ink">{titulo}</p>
-      {texto ? <p className="text-[14px] text-muted">{texto}</p> : null}
+    <div className="grid w-full max-w-sm justify-items-center rounded-[24px] border border-line bg-surface px-6 py-9 text-center shadow-pop" role="status" aria-live="polite">
+      <CheckSucesso rotulo={titulo} />
+      <p className="mt-5 font-display text-[22px] font-bold leading-[28px] text-ink"><TextoDesfoque texto={titulo} atraso={900} /></p>
+      {texto ? <p className="mt-1 text-[15px] text-muted"><TextoDesfoque texto={texto} atraso={1250} /></p> : null}
     </div>
   );
+}
+
+/** Quanto esperar (ms) antes de seguir para a próxima tela, para a animação terminar e ainda dar para ler. */
+export function tempoConfirmacao(titulo: string, texto?: string) {
+  return Math.max(duracaoDesfoque(titulo, 900), texto ? duracaoDesfoque(texto, 1250) : 0) + 700;
 }

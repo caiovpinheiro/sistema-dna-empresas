@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { AlertCircle, AlertTriangle, Check, CheckCircle2, Inbox, Info, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -50,7 +50,7 @@ const campoBase = "w-full min-w-0 rounded-[12px] border-[1.5px] border-control b
 /** Hora e data têm largura mínima própria no navegador: espaço interno menor para caber nas grades compactas. */
 const compacto = (tipo?: string) => (tipo === "time" || tipo === "date" || tipo === "month" ? "px-2.5 text-[14px] tabular-nums" : "px-3.5 text-[15px]");
 
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input {...props} className={cn("h-11", campoBase, compacto(props.type), className)} />;
 }
 

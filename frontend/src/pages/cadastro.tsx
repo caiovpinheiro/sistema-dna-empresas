@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { botao } from "../components/ui";
+import { CheckSucesso, TextoDesfoque } from "../components/sucesso-animado";
 import { DnaWorkLogo } from "../components/dna-work-logo";
+import { EditorDias, corpoDosDias as corpoDaEscala, estadoInicial, regrasDaLei, resumoDosDias, type Dia, type DiaForm } from "./jornadas";
 
 type Modalidade = "clt" | "estagio";
 type Clausula = { titulo: string; texto: string };
@@ -59,7 +61,8 @@ type Formulario = {
   quantidade: string;
   salario: string;
   beneficios: string;
-  jornada: string;
+  /** Jornada e escala: os mesmos dias e horários da tela Jornadas do portal; vira a primeira jornada da empresa. */
+  escala: Record<Dia, DiaForm>;
   endereco: string;
   cidadevaga: string;
   ufvaga: string;
@@ -72,7 +75,7 @@ type Formulario = {
 const VAZIO: Formulario = {
   cnpj: "", razao: "", fantasia: "", telefone: "", nome: "", cargo: "", email: "", telefoneResponsavel: "",
   cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "",
-  modalidade: "clt", vaga: "", quantidade: "1", salario: "", beneficios: "", jornada: "", endereco: "",
+  modalidade: "clt", vaga: "", quantidade: "1", salario: "", beneficios: "", escala: estadoInicial("2"), endereco: "",
   cidadevaga: "", ufvaga: "", atividades: "", termos: false, poderes: false, website: "",
 };
 
@@ -134,6 +137,15 @@ function telefoneValido(valor: string) {
   return total === 10 || total === 11;
 }
 
+/** Número bem escrito mas grande demais (mais de 7 dígitos antes da vírgula) recebe uma mensagem própria. */
+function mensagemSalario(valor: string) {
+  const inteiro = valor.split(",")[0].replace(/\./g, "");
+  if (/^\d+$/.test(inteiro) && inteiro.replace(/^0+/, "").length > 7) {
+    return "Valor alto demais (o máximo é 9.999.999,00). Confira o número; os centavos vão depois da vírgula, como 1.850,00.";
+  }
+  return "Informe o salário ou a bolsa apenas com números, como 1.850,00.";
+}
+
 function salarioValido(valor: string) {
   return /^(\d{1,3}(\.\d{3})+|\d{1,7})(,\d{2})?$/.test(valor);
 }
@@ -163,8 +175,11 @@ function errosDoFormulario(form: Formulario, etapa: number): Record<string, stri
     if (form.modalidade !== "clt" && form.modalidade !== "estagio") por("modalidade", "Escolha CLT ou estágio.");
     if (texto(form.vaga, 180).trim().length < 2) por("vaga", "Informe o cargo da vaga.");
     if (!/^\d{1,3}$/.test(form.quantidade) || Number(form.quantidade) < 1 || Number(form.quantidade) > 999) por("quantidade", "Informe a quantidade de 1 a 999.");
-    if (!salarioValido(form.salario.trim())) por("salario", "Informe o salário ou a bolsa apenas com números, como 1.850,00.");
-    if (texto(form.jornada, 255).trim().length < 3) por("jornada", "Descreva a jornada em até 255 caracteres.");
+    if (!salarioValido(form.salario.trim())) por("salario", mensagemSalario(form.salario.trim()));
+    const lei = regrasDaLei(form.modalidade === "estagio" ? "1" : "2", form.escala);
+    if (!Object.values(form.escala).some((dia) => dia.trabalha)) por("escala", "Marque pelo menos um dia de trabalho.");
+    else if (Object.values(form.escala).some((dia) => dia.trabalha && (!dia.entrada || !dia.saida))) por("escala", "Informe a entrada e a saída de cada dia de trabalho.");
+    else if (lei.erros.length) por("escala", lei.erros[0]);
     if (texto(form.endereco, 255).trim().length < 3) por("endereco", "Informe o endereço de trabalho com até 255 caracteres.");
     if (texto(form.cidadevaga, 100).trim().length < 2) por("cidadevaga", "Informe a cidade da vaga.");
     if (!UFS.includes(form.ufvaga.toUpperCase())) por("ufvaga", "Informe a UF da vaga com 2 letras.");
@@ -198,7 +213,7 @@ function prontidao(form: Formulario, etapa: number) {
   const chaves = etapa === 1
     ? ["cnpj", "razao", "telefone", "nome", "cargo", "email", "telefoneResponsavel", "cep", "logradouro", "numero", "bairro", "cidade", "uf"]
     : etapa === 2
-      ? ["vaga", "quantidade", "salario", "jornada", "endereco", "cidadevaga", "ufvaga", "atividades"]
+      ? ["vaga", "quantidade", "salario", "escala", "endereco", "cidadevaga", "ufvaga", "atividades"]
       : ["termos", "poderes"];
   const erros = errosDoFormulario(form, etapa);
   const prontos = chaves.filter((chave) => !erros[chave]).length;
@@ -252,6 +267,23 @@ export function CadastroPage() {
     const base = [form.logradouro.trim(), form.numero.trim()].filter(Boolean).join(", ");
     return [base, form.bairro.trim()].filter(Boolean).join(" - ");
   }, [form.logradouro, form.numero, form.bairro]);
+
+  // Trocar CLT/estágio leva os horários para o padrão da modalidade (estágio: 6h corridas), como na tela Jornadas.
+  function trocarModalidade(modalidade: Modalidade) {
+    if (modalidade === form.modalidade) return;
+    definir("modalidade", modalidade);
+    definir("escala", estadoInicial(modalidade === "estagio" ? "1" : "2"));
+  }
+
+  const definirEscala = (valor: SetStateAction<Record<Dia, DiaForm>>) => {
+    setForm((atual) => ({ ...atual, escala: typeof valor === "function" ? valor(atual.escala) : valor }));
+    setErros((atual) => {
+      if (!atual.escala) return atual;
+      const proximo = { ...atual };
+      delete proximo.escala;
+      return proximo;
+    });
+  };
 
   function definir<K extends keyof Formulario>(chave: K, valor: Formulario[K]) {
     setForm((atual) => ({ ...atual, [chave]: valor }));
@@ -441,7 +473,7 @@ export function CadastroPage() {
           },
           vaga: {
             modalidade: form.modalidade, cargo: form.vaga, quantidade: Number(form.quantidade), salario: form.salario,
-            beneficios: form.beneficios, jornada: form.jornada, endereco: form.endereco, cidade: form.cidadevaga,
+            beneficios: form.beneficios, jornada: resumoDosDias(form.escala).slice(0, 255), escala: corpoDaEscala(form.escala), endereco: form.endereco, cidade: form.cidadevaga,
             uf: form.ufvaga, atividades: form.atividades,
           },
           aceite: { versao: termos.versao, termos: form.termos, poderes: form.poderes },
@@ -537,7 +569,7 @@ export function CadastroPage() {
                 <Cabeca titulo="Vamos conhecer sua empresa" texto={modoEmpresa === "pendente" ? "Informe o CNPJ. Buscamos os dados da empresa para você." : "Confira os dados da empresa e conte quem é o responsável pelo cadastro."} />
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <Campo label="CNPJ" obrigatorio erro={erros.cnpj} className="sm:col-span-2">
-                    <input className={entrada(erros.cnpj)} inputMode="numeric" autoComplete="off" autoFocus maxLength={18} placeholder="00.000.000/0000-00" aria-label="CNPJ" value={form.cnpj} onChange={(event) => trocarCnpj(event.target.value)} />
+                    <Brilho><input className={entrada(erros.cnpj)} inputMode="numeric" autoComplete="off" autoFocus maxLength={18} placeholder="00.000.000/0000-00" aria-label="CNPJ" value={form.cnpj} onChange={(event) => trocarCnpj(event.target.value)} /></Brilho>
                     {consultando ? <span className="text-xs font-normal text-subtle" aria-live="polite">Buscando os dados da empresa…</span> : null}
                   </Campo>
                 </div>
@@ -559,16 +591,16 @@ export function CadastroPage() {
                   <>
                     {modoEmpresa === "encontrado" ? <p className="mb-3 mt-6 text-sm font-bold text-link">Complete o que a Receita não informou</p> : null}
                     <div className={`cadastro-stage-in grid gap-4 sm:grid-cols-2 ${modoEmpresa === "manual" ? "mt-4" : ""}`}>
-                      {mostrar("razao") ? (<Campo label="Razão social" obrigatorio erro={erros.razao}><input className={entrada(erros.razao)} maxLength={255} placeholder="Nome jurídico da empresa" aria-label="Razão social" value={form.razao} onChange={(event) => definir("razao", texto(event.target.value, 255))} /></Campo>) : null}
-                      {mostrar("fantasia") ? (<Campo label="Nome fantasia" erro={erros.fantasia}><input className={entrada()} maxLength={255} placeholder="Como sua empresa é conhecida" aria-label="Nome fantasia" value={form.fantasia} onChange={(event) => definir("fantasia", texto(event.target.value, 255))} /></Campo>) : null}
-                      {mostrar("telefone") ? (<Campo label="Telefone comercial" obrigatorio erro={erros.telefone}><input className={entrada(erros.telefone)} inputMode="tel" autoComplete="tel" maxLength={15} placeholder="(11) 99999-9999" aria-label="Telefone comercial" value={form.telefone} onChange={(event) => definir("telefone", mascaraTelefone(event.target.value))} /></Campo>) : null}
-                      {mostrar("cep") ? (<Campo label="CEP" obrigatorio erro={erros.cep}><input className={entrada(erros.cep)} inputMode="numeric" autoComplete="postal-code" maxLength={9} placeholder="00000-000" aria-label="CEP" value={form.cep} onChange={(event) => trocarCep(event.target.value)} />{buscandoCep ? <span className="mt-1 block text-xs text-subtle" aria-live="polite">Buscando o endereço…</span> : avisoCep ? <span className="mt-1 block text-xs text-warning" aria-live="polite">{avisoCep}</span> : null}</Campo>) : null}
-                      {mostrar("logradouro") ? (<Campo label="Logradouro" obrigatorio erro={erros.logradouro} className="sm:col-span-2"><input className={entrada(erros.logradouro)} maxLength={255} autoComplete="address-line1" placeholder="Rua, avenida ou travessa" aria-label="Logradouro" value={form.logradouro} onChange={(event) => definir("logradouro", texto(event.target.value, 255))} /></Campo>) : null}
-                      {mostrar("numero") ? (<Campo label="Número" obrigatorio erro={erros.numero}><input className={entrada(erros.numero)} maxLength={10} placeholder="123 ou S/N" aria-label="Número" value={form.numero} onChange={(event) => definir("numero", texto(event.target.value, 10).toUpperCase())} /></Campo>) : null}
-                      {mostrar("complemento") ? (<Campo label="Complemento"><input className={entrada()} maxLength={100} placeholder="Sala, conjunto ou andar" aria-label="Complemento" value={form.complemento} onChange={(event) => definir("complemento", texto(event.target.value, 100))} /></Campo>) : null}
-                      {mostrar("bairro") ? (<Campo label="Bairro" obrigatorio erro={erros.bairro}><input className={entrada(erros.bairro)} maxLength={50} placeholder="Bairro" aria-label="Bairro" value={form.bairro} onChange={(event) => definir("bairro", texto(event.target.value, 50))} /></Campo>) : null}
-                      {mostrar("cidade") ? (<Campo label="Cidade" obrigatorio erro={erros.cidade}><input className={entrada(erros.cidade)} maxLength={100} placeholder="São Paulo" aria-label="Cidade" value={form.cidade} onChange={(event) => definir("cidade", texto(event.target.value, 100))} /></Campo>) : null}
-                      {mostrar("uf") ? (<Campo label="UF" obrigatorio erro={erros.uf}><input className={entrada(erros.uf)} maxLength={2} placeholder="SP" aria-label="UF" value={form.uf} onChange={(event) => definir("uf", event.target.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase())} /></Campo>) : null}
+                      {mostrar("razao") ? (<Campo label="Razão social" obrigatorio erro={erros.razao}><Brilho><input className={entrada(erros.razao)} maxLength={255} placeholder="Nome jurídico da empresa" aria-label="Razão social" value={form.razao} onChange={(event) => definir("razao", texto(event.target.value, 255))} /></Brilho></Campo>) : null}
+                      {mostrar("fantasia") ? (<Campo label="Nome fantasia" erro={erros.fantasia}><Brilho><input className={entrada()} maxLength={255} placeholder="Como sua empresa é conhecida" aria-label="Nome fantasia" value={form.fantasia} onChange={(event) => definir("fantasia", texto(event.target.value, 255))} /></Brilho></Campo>) : null}
+                      {mostrar("telefone") ? (<Campo label="Telefone comercial" obrigatorio erro={erros.telefone}><Brilho><input className={entrada(erros.telefone)} inputMode="tel" autoComplete="tel" maxLength={15} placeholder="(11) 99999-9999" aria-label="Telefone comercial" value={form.telefone} onChange={(event) => definir("telefone", mascaraTelefone(event.target.value))} /></Brilho></Campo>) : null}
+                      {mostrar("cep") ? (<Campo label="CEP" obrigatorio erro={erros.cep}><Brilho><input className={entrada(erros.cep)} inputMode="numeric" autoComplete="postal-code" maxLength={9} placeholder="00000-000" aria-label="CEP" value={form.cep} onChange={(event) => trocarCep(event.target.value)} /></Brilho>{buscandoCep ? <span className="mt-1 block text-xs text-subtle" aria-live="polite">Buscando o endereço…</span> : avisoCep ? <span className="mt-1 block text-xs text-warning" aria-live="polite">{avisoCep}</span> : null}</Campo>) : null}
+                      {mostrar("logradouro") ? (<Campo label="Logradouro" obrigatorio erro={erros.logradouro} className="sm:col-span-2"><Brilho><input className={entrada(erros.logradouro)} maxLength={255} autoComplete="address-line1" placeholder="Rua, avenida ou travessa" aria-label="Logradouro" value={form.logradouro} onChange={(event) => definir("logradouro", texto(event.target.value, 255))} /></Brilho></Campo>) : null}
+                      {mostrar("numero") ? (<Campo label="Número" obrigatorio erro={erros.numero}><Brilho><input className={entrada(erros.numero)} maxLength={10} placeholder="123 ou S/N" aria-label="Número" value={form.numero} onChange={(event) => definir("numero", texto(event.target.value, 10).toUpperCase())} /></Brilho></Campo>) : null}
+                      {mostrar("complemento") ? (<Campo label="Complemento"><Brilho><input className={entrada()} maxLength={100} placeholder="Sala, conjunto ou andar" aria-label="Complemento" value={form.complemento} onChange={(event) => definir("complemento", texto(event.target.value, 100))} /></Brilho></Campo>) : null}
+                      {mostrar("bairro") ? (<Campo label="Bairro" obrigatorio erro={erros.bairro}><Brilho><input className={entrada(erros.bairro)} maxLength={50} placeholder="Bairro" aria-label="Bairro" value={form.bairro} onChange={(event) => definir("bairro", texto(event.target.value, 50))} /></Brilho></Campo>) : null}
+                      {mostrar("cidade") ? (<Campo label="Cidade" obrigatorio erro={erros.cidade}><Brilho><input className={entrada(erros.cidade)} maxLength={100} placeholder="São Paulo" aria-label="Cidade" value={form.cidade} onChange={(event) => definir("cidade", texto(event.target.value, 100))} /></Brilho></Campo>) : null}
+                      {mostrar("uf") ? (<Campo label="UF" obrigatorio erro={erros.uf}><Brilho><input className={entrada(erros.uf)} maxLength={2} placeholder="SP" aria-label="UF" value={form.uf} onChange={(event) => definir("uf", event.target.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase())} /></Brilho></Campo>) : null}
                     </div>
                   </>
                 ) : null}
@@ -576,10 +608,10 @@ export function CadastroPage() {
                 <>
                 <p className="mb-3 mt-6 text-sm font-bold text-link">Responsável pelo cadastro</p>
                 <div className="cadastro-stage-in grid gap-4 sm:grid-cols-2">
-                  <Campo label="Nome completo" obrigatorio erro={erros.nome}><input className={entrada(erros.nome)} maxLength={150} autoComplete="name" placeholder="Seu nome e sobrenome" aria-label="Nome completo" value={form.nome} onChange={(event) => definir("nome", texto(event.target.value, 150))} /></Campo>
-                  <Campo label="Cargo na empresa" obrigatorio erro={erros.cargo}><input className={entrada(erros.cargo)} maxLength={80} placeholder="Ex.: Gerente de RH" aria-label="Cargo na empresa" value={form.cargo} onChange={(event) => definir("cargo", texto(event.target.value, 80))} /></Campo>
-                  <Campo label="E-mail corporativo" obrigatorio erro={erros.email}><input className={entrada(erros.email)} type="email" inputMode="email" autoComplete="email" maxLength={255} placeholder="seunome@empresa.com.br" aria-label="E-mail corporativo" value={form.email} onChange={(event) => definir("email", texto(event.target.value, 255).replace(/\s/g, "").toLowerCase())} /></Campo>
-                  <Campo label="Telefone do responsável" obrigatorio erro={erros.telefoneResponsavel}><input className={entrada(erros.telefoneResponsavel)} inputMode="tel" autoComplete="tel" maxLength={15} placeholder="(11) 99999-9999" aria-label="Telefone do responsável" value={form.telefoneResponsavel} onChange={(event) => definir("telefoneResponsavel", mascaraTelefone(event.target.value))} /></Campo>
+                  <Campo label="Nome completo" obrigatorio erro={erros.nome}><Brilho><input className={entrada(erros.nome)} maxLength={150} autoComplete="name" placeholder="Seu nome e sobrenome" aria-label="Nome completo" value={form.nome} onChange={(event) => definir("nome", texto(event.target.value, 150))} /></Brilho></Campo>
+                  <Campo label="Cargo na empresa" obrigatorio erro={erros.cargo}><Brilho><input className={entrada(erros.cargo)} maxLength={80} placeholder="Ex.: Gerente de RH" aria-label="Cargo na empresa" value={form.cargo} onChange={(event) => definir("cargo", texto(event.target.value, 80))} /></Brilho></Campo>
+                  <Campo label="E-mail corporativo" obrigatorio erro={erros.email}><Brilho><input className={entrada(erros.email)} type="email" inputMode="email" autoComplete="email" maxLength={255} placeholder="seunome@empresa.com.br" aria-label="E-mail corporativo" value={form.email} onChange={(event) => definir("email", texto(event.target.value, 255).replace(/\s/g, "").toLowerCase())} /></Brilho></Campo>
+                  <Campo label="Telefone do responsável" obrigatorio erro={erros.telefoneResponsavel}><Brilho><input className={entrada(erros.telefoneResponsavel)} inputMode="tel" autoComplete="tel" maxLength={15} placeholder="(11) 99999-9999" aria-label="Telefone do responsável" value={form.telefoneResponsavel} onChange={(event) => definir("telefoneResponsavel", mascaraTelefone(event.target.value))} /></Brilho></Campo>
                 </div>
                 </>
                 ) : null}
@@ -590,19 +622,24 @@ export function CadastroPage() {
               <section>
                 <Cabeca titulo="Conte como é sua primeira vaga" texto="Essas informações ajudam a DNA Work a encontrar candidatos aderentes ao perfil." />
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                  <button type="button" className={segmento(form.modalidade === "clt")} onClick={() => definir("modalidade", "clt")}><b>Contratação CLT</b><small className="block font-normal text-muted">Profissionais para sua equipe</small></button>
-                  <button type="button" className={segmento(form.modalidade === "estagio")} onClick={() => definir("modalidade", "estagio")}><b>Estágio</b><small className="block font-normal text-muted">Estudantes em formação</small></button>
+                  <button type="button" className={segmento(form.modalidade === "clt")} onClick={() => trocarModalidade("clt")}><b>Contratação CLT</b><small className="block font-normal text-muted">Profissionais para sua equipe</small></button>
+                  <button type="button" className={segmento(form.modalidade === "estagio")} onClick={() => trocarModalidade("estagio")}><b>Estágio</b><small className="block font-normal text-muted">Estudantes em formação</small></button>
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <Campo label="Nome do cargo" obrigatorio erro={erros.vaga}><input className={entrada(erros.vaga)} maxLength={180} placeholder="Ex.: Operador de telemarketing" aria-label="Nome do cargo" value={form.vaga} onChange={(event) => definir("vaga", texto(event.target.value, 180))} /></Campo>
-                  <Campo label="Quantidade de posições" obrigatorio erro={erros.quantidade}><input className={entrada(erros.quantidade)} inputMode="numeric" maxLength={3} aria-label="Quantidade de posições" value={form.quantidade} onChange={(event) => definir("quantidade", digitos(event.target.value, 3))} /></Campo>
-                  <Campo label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} obrigatorio erro={erros.salario}><input className={entrada(erros.salario)} inputMode="decimal" maxLength={20} placeholder="Ex.: 1.850,00" aria-label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} value={form.salario} onChange={(event) => definir("salario", event.target.value.replace(/[^\d.,]/g, "").slice(0, 20))} /></Campo>
-                  <Campo label="Benefícios" erro={erros.beneficios}><input className={entrada()} maxLength={255} placeholder="Ex.: VT, VR e assistência médica" aria-label="Benefícios" value={form.beneficios} onChange={(event) => definir("beneficios", texto(event.target.value, 255))} /></Campo>
-                  <Campo label="Jornada e escala" obrigatorio erro={erros.jornada} className="sm:col-span-2"><input className={entrada(erros.jornada)} maxLength={255} placeholder="Segunda a sexta, 08h às 17h" aria-label="Jornada e escala" value={form.jornada} onChange={(event) => definir("jornada", texto(event.target.value, 255))} /></Campo>
+                  <Campo label="Nome do cargo" obrigatorio erro={erros.vaga}><Brilho><input className={entrada(erros.vaga)} maxLength={180} placeholder="Ex.: Operador de telemarketing" aria-label="Nome do cargo" value={form.vaga} onChange={(event) => definir("vaga", texto(event.target.value, 180))} /></Brilho></Campo>
+                  <Campo label="Quantidade de posições" obrigatorio erro={erros.quantidade}><Brilho><input className={entrada(erros.quantidade)} inputMode="numeric" maxLength={3} aria-label="Quantidade de posições" value={form.quantidade} onChange={(event) => definir("quantidade", digitos(event.target.value, 3))} /></Brilho></Campo>
+                  <Campo label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} obrigatorio erro={erros.salario}><Brilho><input className={entrada(erros.salario)} inputMode="decimal" maxLength={20} placeholder="Ex.: 1.850,00" aria-label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} value={form.salario} onChange={(event) => definir("salario", event.target.value.replace(/[^\d.,]/g, "").slice(0, 20))} /></Brilho></Campo>
+                  <Campo label="Benefícios" erro={erros.beneficios}><Brilho><input className={entrada()} maxLength={255} placeholder="Ex.: VT, VR e assistência médica" aria-label="Benefícios" value={form.beneficios} onChange={(event) => definir("beneficios", texto(event.target.value, 255))} /></Brilho></Campo>
+                  <div className="grid gap-2 sm:col-span-2">
+                    <span className="text-sm font-semibold">Jornada e escala <span className="text-danger">*</span></span>
+                    <span className="text-xs text-muted">Os dias e o horário de trabalho da vaga. Esta jornada já fica salva no portal, pronta para usar nos colaboradores.</span>
+                    <EditorDias modalidade={form.modalidade === "estagio" ? "1" : "2"} dias={form.escala} setDias={definirEscala} />
+                    {erros.escala ? <span className="text-sm text-danger" role="alert">{erros.escala}</span> : null}
+                  </div>
                   <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={mesmoEndereco} onChange={(event) => usarEnderecoEmpresa(event.target.checked)} /> Usar o endereço da empresa</label>
-                  <Campo label="Endereço de trabalho" obrigatorio erro={erros.endereco} className="sm:col-span-2"><input className={entrada(erros.endereco)} maxLength={255} placeholder="Rua, número e bairro" aria-label="Endereço de trabalho" value={form.endereco} onChange={(event) => { setMesmoEndereco(false); definir("endereco", texto(event.target.value, 255)); }} /></Campo>
-                  <Campo label="Cidade da vaga" obrigatorio erro={erros.cidadevaga}><input className={entrada(erros.cidadevaga)} maxLength={100} placeholder="São Paulo" aria-label="Cidade da vaga" value={form.cidadevaga} onChange={(event) => definir("cidadevaga", texto(event.target.value, 100))} /></Campo>
-                  <Campo label="UF da vaga" obrigatorio erro={erros.ufvaga}><input className={entrada(erros.ufvaga)} maxLength={2} placeholder="SP" aria-label="UF da vaga" value={form.ufvaga} onChange={(event) => definir("ufvaga", event.target.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase())} /></Campo>
+                  <Campo label="Endereço de trabalho" obrigatorio erro={erros.endereco} className="sm:col-span-2"><Brilho><input className={entrada(erros.endereco)} maxLength={255} placeholder="Rua, número e bairro" aria-label="Endereço de trabalho" value={form.endereco} onChange={(event) => { setMesmoEndereco(false); definir("endereco", texto(event.target.value, 255)); }} /></Brilho></Campo>
+                  <Campo label="Cidade da vaga" obrigatorio erro={erros.cidadevaga}><Brilho><input className={entrada(erros.cidadevaga)} maxLength={100} placeholder="São Paulo" aria-label="Cidade da vaga" value={form.cidadevaga} onChange={(event) => definir("cidadevaga", texto(event.target.value, 100))} /></Brilho></Campo>
+                  <Campo label="UF da vaga" obrigatorio erro={erros.ufvaga}><Brilho><input className={entrada(erros.ufvaga)} maxLength={2} placeholder="SP" aria-label="UF da vaga" value={form.ufvaga} onChange={(event) => definir("ufvaga", event.target.value.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase())} /></Brilho></Campo>
                   <Campo label="Principais atividades" obrigatorio erro={erros.atividades} className="sm:col-span-2">
                     <textarea className={`${entrada(erros.atividades)} h-28 py-2`} maxLength={2000} placeholder="Descreva resumidamente o dia a dia desta função" aria-label="Principais atividades" value={form.atividades} onChange={(event) => definir("atividades", texto(event.target.value, 2000))} />
                     <span className="text-xs font-normal text-subtle">{form.atividades.trim().length}/2000</span>
@@ -616,7 +653,7 @@ export function CadastroPage() {
                 <Cabeca titulo="Tudo certo. Falta só conferir." texto="Revise a empresa, a vaga e as condições antes de concluir." />
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <Resumo titulo="Sua empresa" linhas={[["Empresa", form.fantasia || form.razao], ["CNPJ", form.cnpj], ["Responsável", form.nome], ["E-mail de acesso", form.email]]} />
-                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Posições", form.quantidade], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
+                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Posições", form.quantidade], ["Jornada", resumoDosDias(form.escala)], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
                 </div>
                 <div className="mt-4 rounded-[20px] bg-orange-50 p-4 text-sm">
                   <h3 className="font-bold">{condicoes?.titulo ?? "Condições comerciais"}</h3>
@@ -635,9 +672,11 @@ export function CadastroPage() {
 
             {etapa === 4 && conclusao ? (
               <section className="py-6 text-center">
-                <div className="cadastro-pop mx-auto grid h-16 w-16 place-items-center rounded-full bg-orange-50 text-3xl text-link">✓</div>
-                <h2 className="mt-4 text-2xl font-bold">Cadastro concluído</h2>
-                <p className="mx-auto mt-2 max-w-md text-sm text-muted">A empresa e a vaga já estão no portal. Guarde esta senha: ela aparece só agora. No primeiro acesso, o portal pede uma senha nova.</p>
+                <CheckSucesso rotulo="Cadastro concluído" />
+                <h2 className="mt-4 text-2xl font-bold"><TextoDesfoque texto="Cadastro concluído!" atraso={900} /></h2>
+                <p className="mt-1 text-[17px] font-medium text-ink"><TextoDesfoque texto={`Boas-vindas à DNA Work, ${(form.fantasia || form.razao).trim() || "sua empresa"}.`} atraso={1250} /></p>
+                <div className="sucesso-resto">
+                <p className="mx-auto mt-3 max-w-md text-sm text-muted">A empresa e a vaga já estão no portal. Guarde esta senha: ela aparece só agora. No primeiro acesso, o portal pede uma senha nova.</p>
                 <dl className="mx-auto mt-5 grid max-w-md gap-2 rounded-[20px] bg-orange-50 p-4 text-left text-sm">
                   <div><dt className="text-subtle">Login</dt><dd className="font-bold">{conclusao.email}</dd></div>
                   <div><dt className="text-subtle">Senha temporária</dt><dd className="font-bold tracking-wide">{conclusao.senha}</dd></div>
@@ -646,17 +685,21 @@ export function CadastroPage() {
                 </dl>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <button type="button" className="h-11 rounded-[16px] border border-line px-4 text-sm font-bold text-link" onClick={() => void copiarSenha()}>{copiado ? "Senha copiada" : "Copiar senha"}</button>
-                  <Link to="/login" className={botao("primary", "botao")}>Entrar no portal</Link>
+                  <Link to="/login" className={`${botao("primary", "botao")} botao-brilho`}>Entrar no portal</Link>
+                </div>
                 </div>
               </section>
             ) : null}
 
             {aviso ? <p className="mt-4 rounded-[16px] bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">{aviso}</p> : null}
             {etapa < 4 ? (
+              <>
+              <div className="divisoria-brilho mt-6" aria-hidden="true" />
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 {etapa > 1 ? <button type="button" className="h-11 rounded-[16px] px-3 text-sm font-bold text-link" onClick={() => ir(etapa - 1)}>Voltar</button> : <span className="text-sm text-subtle">Dados tratados com segurança</span>}
-                <button className={botao("primary", "botao")} disabled={enviando || (etapa === 1 && consultando)}>{etapa === 3 ? (enviando ? "Concluindo…" : "Concluir cadastro") : etapa === 1 && modoEmpresa === "pendente" ? (consultando ? "Consultando…" : "Buscar empresa") : "Continuar"}</button>
+                <button className={`${botao("primary", "botao")} botao-brilho`} disabled={enviando || (etapa === 1 && consultando)}>{etapa === 3 ? (enviando ? "Concluindo…" : "Concluir cadastro") : etapa === 1 && modoEmpresa === "pendente" ? (consultando ? "Consultando…" : "Buscar empresa") : "Continuar"}</button>
               </div>
+              </>
             ) : null}
           </form>
         </div>
@@ -700,6 +743,22 @@ function Cabeca({ titulo, texto }: { titulo: string; texto: string }) {
     <div>
       <h2 className="font-display text-[22px] font-bold leading-7 text-ink">{titulo}</h2>
       <p className="mt-1 text-sm text-muted">{texto}</p>
+    </div>
+  );
+}
+
+/**
+ * Brilho que acompanha o mouse em volta do campo (halo laranja que nasce onde está o ponteiro). Só decorativo:
+ * some com "reduzir movimento" e em telas de toque não aparece (não há hover).
+ */
+function Brilho({ children }: { children: ReactNode }) {
+  return (
+    <div className="campo-brilho" onPointerMove={(evento) => {
+      const caixa = evento.currentTarget.getBoundingClientRect();
+      evento.currentTarget.style.setProperty("--brilho-x", `${evento.clientX - caixa.left}px`);
+      evento.currentTarget.style.setProperty("--brilho-y", `${evento.clientY - caixa.top}px`);
+    }}>
+      {children}
     </div>
   );
 }

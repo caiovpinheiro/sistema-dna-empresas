@@ -17,7 +17,7 @@ import { FeriadosPage } from "./pages/feriados";
 import { PermissoesColaborador, PermissoesPontoLista } from "./pages/permissoes-ponto";
 import { GestaoPonto } from "./pages/gestao-ponto";
 import { Alerta, Avatar, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
-import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido } from "./components/fundo-liquido";
+import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido, tempoConfirmacao } from "./components/fundo-liquido";
 import { DnaWorkLogo } from "./components/dna-work-logo";
 import { ApiError, api, usarGestaoDoPonto } from "./lib/api";
 
@@ -423,14 +423,14 @@ function LoginPage() {
   });
   useEffect(() => {
     if (!entrou) return;
-    // Mesmo tempo do vídeo antigo de confirmação (~2 s); depois segue para o painel.
-    const timer = window.setTimeout(() => navigate("/dashboard"), 2100);
+    // Espera a animação de entrada terminar; depois segue para o painel.
+    const timer = window.setTimeout(() => navigate("/dashboard"), tempoConfirmacao("Login realizado", `Boas-vindas, ${entrou}.`));
     return () => window.clearTimeout(timer);
   }, [entrou, navigate]);
   if (entrou) {
     return (
       <FundoLiquido>
-        <ConfirmacaoAcesso titulo="Login realizado" texto={entrou} />
+        <ConfirmacaoAcesso titulo="Login realizado" texto={`Boas-vindas, ${entrou}.`} />
       </FundoLiquido>
     );
   }

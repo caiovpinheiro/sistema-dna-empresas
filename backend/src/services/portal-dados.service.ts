@@ -595,6 +595,108 @@ function tabelaDoRelatorio(itens: unknown): TabelaFicha | null {
   };
 }
 
+/**
+ * Confere a jornada vinda do formulário (portal › Jornadas e fim do cadastro da empresa): campos e regras da lei.
+ * Erro de campo ou o que a lei não permite sai como AppError 422; o que depende de acordo ou convenção a tela só avisa.
+ */
+export function validarJornada(body: Record<string, string>) {
+  const nome = (body.nome ?? "").trim().slice(0, 255);
+  const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const campos: Record<string, string> = {};
+  const modalidade = body.modalidade === "1" || body.modalidade === "2" ? body.modalidade : null;
+  if (nome.length < 2) campos.nome = "Informe o nome da jornada.";
+  if (!modalidade) campos.modalidade = "Escolha se a jornada é de estágio ou CLT.";
+  const dias = DIAS_SEMANA.map(({ chave, rotulo }) => {
+    const trabalha = body[chave] === "1";
+    const pausa = body[`${chave}_pausa`] === "1";
+    const entrada = body[`${chave}_entrada`] ?? "";
+    const saida = body[`${chave}_saida`] ?? "";
+    const saidaRefeicao = body[`${chave}_saida_refeicao`] ?? "";
+    const retornoRefeicao = body[`${chave}_retorno_refeicao`] ?? "";
+    // Almoço livre: só o tempo de refeição é obrigatório (HH:MM); a hora de sair fica com a pessoa.
+    const refeicaoLivre = pausa && body[`${chave}_refeicao_livre`] === "1";
+    const duracaoRefeicao = body[`${chave}_duracao_refeicao`] ?? "";
+    const minutosRefeicao = /^\d{2}:[0-5]\d$/.test(duracaoRefeicao) ? Number(duracaoRefeicao.slice(0, 2)) * 60 + Number(duracaoRefeicao.slice(3, 5)) : 0;
+    if (trabalha) {
+      if (!hora.test(entrada)) campos[`${chave}_entrada`] = `Informe a entrada de ${rotulo.toLowerCase()}.`;
+      if (!hora.test(saida)) campos[`${chave}_saida`] = `Informe a saída de ${rotulo.toLowerCase()}.`;
+      else if (saida === entrada) campos[`${chave}_saida`] = "A saída precisa ser diferente da entrada.";
+      if (refeicaoLivre) {
+        if (minutosRefeicao < 15) campos[`${chave}_duracao_refeicao`] = "Informe o tempo de refeição (pelo menos 15 minutos).";
+      } else {
+        if (pausa && !hora.test(saidaRefeicao)) campos[`${chave}_saida_refeicao`] = "Informe a saída para a refeição.";
+        if (pausa && !hora.test(retornoRefeicao)) campos[`${chave}_retorno_refeicao`] = "Informe o retorno da refeição.";
+      }
+    }
+    return { chave, rotulo, trabalha, pausa, refeicaoLivre, minutosRefeicao, entrada, saida, saidaRefeicao, retornoRefeicao };
+  });
+  if (!dias.some((dia) => dia.trabalha)) campos.dias = "Marque pelo menos um dia de trabalho.";
+  const primeiro = Object.values(campos)[0];
+  if (primeiro) throw new AppError(422, "VALIDACAO", Object.keys(campos).length > 1 ? "Confira os campos marcados." : primeiro, campos);
+  // O que a lei não permite não é salvo; o que depende de acordo ou convenção a tela só avisa.
+  const { erros } = regrasDaJornada(modalidade!, dias);
+  if (erros.length) throw new AppError(422, "JORNADA_FORA_DA_LEI", erros[0], { lei: erros.join("\n") });
+  return { nome, modalidade: modalidade!, dias };
+}
+
+type DiaValidado = ReturnType<typeof validarJornada>["dias"][number];
+
+/** Grava (ou reaproveita) o horário de cada dia em ponto_carga_base. Precisa estar dentro de uma transação. */
+async function gravarCargasDaJornada(client: PoolClient, empresaId: string, dias: DiaValidado[]) {
+  // A tolerância é a da lei, igual para todos (ver dentroDaTolerancia); a carga guarda os 5 min por batida.
+  const tolerancia = String(TOLERANCIA_POR_BATIDA);
+  const cargaDoDia: Record<string, number | null> = {};
+  for (const dia of dias) {
+    if (!dia.trabalha) { cargaDoDia[dia.chave] = null; continue; }
+    // Sem pausa ou com almoço livre, o sistema antigo grava a refeição igual à saída (não há hora certa).
+    const fixa = dia.pausa && !dia.refeicaoLivre;
+    const saidaRefeicao = fixa ? dia.saidaRefeicao : dia.saida;
+    const retornoRefeicao = fixa ? dia.retornoRefeicao : dia.saida;
+    const minutosLivre = dia.refeicaoLivre ? dia.minutosRefeicao : null;
+    const igual = await client.query<{ id: number }>(`
+      select id from dna_work.ponto_carga_base
+      where id_empresa = $1 and entrada = $2 and saida = $3 and coalesce(saida_refeicao, '') = $4
+        and coalesce(retorno_refeicao, '') = $5 and coalesce(nullif(tolerancia, ''), '0') = $6 and coalesce(pausa, 0) = $7
+        and refeicao_livre = $8 and refeicao_minutos is not distinct from $9::integer
+      order by id limit 1
+    `, [empresaId, dia.entrada, dia.saida, saidaRefeicao, retornoRefeicao, tolerancia, dia.pausa ? 1 : 0, dia.refeicaoLivre ? 1 : 0, minutosLivre]);
+    let idCarga = igual.rows[0]?.id;
+    if (!idCarga) {
+      idCarga = await proximoId(client, "ponto_carga_base");
+      await client.query(`
+        insert into dna_work.ponto_carga_base
+          (id, id_empresa, nome, tipo, entrada, saida_refeicao, retorno_refeicao, saida, tolerancia, pausa, refeicao_livre, refeicao_minutos)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      `, [
+        idCarga, empresaId, `${dia.entrada} às ${dia.saida}`, tipoDaJornada(dia.entrada, dia.saida),
+        dia.entrada, saidaRefeicao, retornoRefeicao, dia.saida, tolerancia, dia.pausa ? 1 : 0, dia.refeicaoLivre ? 1 : 0, minutosLivre,
+      ]);
+    }
+    cargaDoDia[dia.chave] = idCarga;
+  }
+  const flags = dias.map((dia) => (dia.trabalha ? 1 : 0));
+  const cargasDias = DIAS_SEMANA.map(({ chave }) => cargaDoDia[chave]);
+  return { flags, cargasDias };
+}
+
+async function inserirJornada(client: PoolClient, empresaId: string, nome: string, modalidade: string, flags: number[], cargasDias: Array<number | null>) {
+  const idJornada = await proximoId(client, "ponto_turno_base");
+  await client.query(`
+    insert into dna_work.ponto_turno_base
+      (id, nome, id_empresa, segunda_feira, terca_feira, quarta_feira, quinta_feira, sexta_feira, sabado, domingo,
+       segunda_carga, terca_carga, quarta_carga, quinta_carga, sexta_carga, sabado_carga, domingo_carga, modalidade)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+  `, [idJornada, nome, empresaId, ...flags, ...cargasDias, Number(modalidade)]);
+  return idJornada;
+}
+
+/** Cria a jornada de uma empresa nova (fim do cadastro). Precisa estar dentro de uma transação. */
+export async function criarJornadaDaEmpresa(client: PoolClient, empresaId: string, jornada: ReturnType<typeof validarJornada>) {
+  await client.query("select pg_advisory_xact_lock(hashtext('dna_work.ponto_jornada'))");
+  const { flags, cargasDias } = await gravarCargasDaJornada(client, empresaId, jornada.dias);
+  return inserirJornada(client, empresaId, jornada.nome, jornada.modalidade, flags, cargasDias);
+}
+
 export class PortalDadosService {
   constructor(
     private readonly db: Pool,
@@ -1147,44 +1249,7 @@ export class PortalDadosService {
    */
   async salvarJornadaEmpresa(usuarioId: string, empresaId: string, body: Record<string, string>, id?: string) {
     await this.garantir(usuarioId, empresaId);
-    const nome = (body.nome ?? "").trim().slice(0, 255);
-    // A tolerância é a da lei, igual para todos (ver dentroDaTolerancia); a carga guarda os 5 min por batida.
-    const tolerancia = String(TOLERANCIA_POR_BATIDA);
-    const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
-    const campos: Record<string, string> = {};
-    const modalidade = body.modalidade === "1" || body.modalidade === "2" ? body.modalidade : null;
-    if (nome.length < 2) campos.nome = "Informe o nome da jornada.";
-    if (!modalidade) campos.modalidade = "Escolha se a jornada é de estágio ou CLT.";
-    const dias = DIAS_SEMANA.map(({ chave, rotulo }) => {
-      const trabalha = body[chave] === "1";
-      const pausa = body[`${chave}_pausa`] === "1";
-      const entrada = body[`${chave}_entrada`] ?? "";
-      const saida = body[`${chave}_saida`] ?? "";
-      const saidaRefeicao = body[`${chave}_saida_refeicao`] ?? "";
-      const retornoRefeicao = body[`${chave}_retorno_refeicao`] ?? "";
-      // Almoço livre: só o tempo de refeição é obrigatório (HH:MM); a hora de sair fica com a pessoa.
-      const refeicaoLivre = pausa && body[`${chave}_refeicao_livre`] === "1";
-      const duracaoRefeicao = body[`${chave}_duracao_refeicao`] ?? "";
-      const minutosRefeicao = /^\d{2}:[0-5]\d$/.test(duracaoRefeicao) ? Number(duracaoRefeicao.slice(0, 2)) * 60 + Number(duracaoRefeicao.slice(3, 5)) : 0;
-      if (trabalha) {
-        if (!hora.test(entrada)) campos[`${chave}_entrada`] = `Informe a entrada de ${rotulo.toLowerCase()}.`;
-        if (!hora.test(saida)) campos[`${chave}_saida`] = `Informe a saída de ${rotulo.toLowerCase()}.`;
-        else if (saida === entrada) campos[`${chave}_saida`] = "A saída precisa ser diferente da entrada.";
-        if (refeicaoLivre) {
-          if (minutosRefeicao < 15) campos[`${chave}_duracao_refeicao`] = "Informe o tempo de refeição (pelo menos 15 minutos).";
-        } else {
-          if (pausa && !hora.test(saidaRefeicao)) campos[`${chave}_saida_refeicao`] = "Informe a saída para a refeição.";
-          if (pausa && !hora.test(retornoRefeicao)) campos[`${chave}_retorno_refeicao`] = "Informe o retorno da refeição.";
-        }
-      }
-      return { chave, rotulo, trabalha, pausa, refeicaoLivre, minutosRefeicao, entrada, saida, saidaRefeicao, retornoRefeicao };
-    });
-    if (!dias.some((dia) => dia.trabalha)) campos.dias = "Marque pelo menos um dia de trabalho.";
-    const primeiro = Object.values(campos)[0];
-    if (primeiro) throw new AppError(422, "VALIDACAO", Object.keys(campos).length > 1 ? "Confira os campos marcados." : primeiro, campos);
-    // O que a lei não permite não é salvo; o que depende de acordo ou convenção a tela só avisa.
-    const { erros } = regrasDaJornada(modalidade!, dias);
-    if (erros.length) throw new AppError(422, "JORNADA_FORA_DA_LEI", erros[0], { lei: erros.join("\n") });
+    const { nome, modalidade, dias } = validarJornada(body);
 
     const client = await this.db.connect();
     try {
@@ -1194,37 +1259,7 @@ export class PortalDadosService {
         const existe = await client.query("select 1 from dna_work.ponto_turno_base where id::text = $1 and id_empresa = $2", [id, empresaId]);
         if (!existe.rowCount) throw new AppError(404, "JORNADA_NAO_ENCONTRADA", "Jornada não encontrada.");
       }
-      const cargaDoDia: Record<string, number | null> = {};
-      for (const dia of dias) {
-        if (!dia.trabalha) { cargaDoDia[dia.chave] = null; continue; }
-        // Sem pausa ou com almoço livre, o sistema antigo grava a refeição igual à saída (não há hora certa).
-        const fixa = dia.pausa && !dia.refeicaoLivre;
-        const saidaRefeicao = fixa ? dia.saidaRefeicao : dia.saida;
-        const retornoRefeicao = fixa ? dia.retornoRefeicao : dia.saida;
-        const minutosLivre = dia.refeicaoLivre ? dia.minutosRefeicao : null;
-        const igual = await client.query<{ id: number }>(`
-          select id from dna_work.ponto_carga_base
-          where id_empresa = $1 and entrada = $2 and saida = $3 and coalesce(saida_refeicao, '') = $4
-            and coalesce(retorno_refeicao, '') = $5 and coalesce(nullif(tolerancia, ''), '0') = $6 and coalesce(pausa, 0) = $7
-            and refeicao_livre = $8 and refeicao_minutos is not distinct from $9::integer
-          order by id limit 1
-        `, [empresaId, dia.entrada, dia.saida, saidaRefeicao, retornoRefeicao, tolerancia, dia.pausa ? 1 : 0, dia.refeicaoLivre ? 1 : 0, minutosLivre]);
-        let idCarga = igual.rows[0]?.id;
-        if (!idCarga) {
-          idCarga = await proximoId(client, "ponto_carga_base");
-          await client.query(`
-            insert into dna_work.ponto_carga_base
-              (id, id_empresa, nome, tipo, entrada, saida_refeicao, retorno_refeicao, saida, tolerancia, pausa, refeicao_livre, refeicao_minutos)
-            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-          `, [
-            idCarga, empresaId, `${dia.entrada} às ${dia.saida}`, tipoDaJornada(dia.entrada, dia.saida),
-            dia.entrada, saidaRefeicao, retornoRefeicao, dia.saida, tolerancia, dia.pausa ? 1 : 0, dia.refeicaoLivre ? 1 : 0, minutosLivre,
-          ]);
-        }
-        cargaDoDia[dia.chave] = idCarga;
-      }
-      const flags = dias.map((dia) => (dia.trabalha ? 1 : 0));
-      const cargasDias = DIAS_SEMANA.map(({ chave }) => cargaDoDia[chave]);
+      const { flags, cargasDias } = await gravarCargasDaJornada(client, empresaId, dias);
       let idJornada: number;
       if (id) {
         idJornada = Number(id);
@@ -1243,13 +1278,7 @@ export class PortalDadosService {
         `, [idJornada, empresaId]);
         for (const linha of usam.rows) await this.aplicarJornada(client, linha.id_colaborador, empresaId, String(idJornada));
       } else {
-        idJornada = await proximoId(client, "ponto_turno_base");
-        await client.query(`
-          insert into dna_work.ponto_turno_base
-            (id, nome, id_empresa, segunda_feira, terca_feira, quarta_feira, quinta_feira, sexta_feira, sabado, domingo,
-             segunda_carga, terca_carga, quarta_carga, quinta_carga, sexta_carga, sabado_carga, domingo_carga, modalidade)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-        `, [idJornada, nome, empresaId, ...flags, ...cargasDias, Number(modalidade)]);
+        idJornada = await inserirJornada(client, empresaId, nome, modalidade, flags, cargasDias);
       }
       await this.limparCargasSoltas(client, empresaId);
       await client.query("COMMIT");

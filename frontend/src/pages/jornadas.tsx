@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyCheck, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { ApiError, api } from "../lib/api";
 import { Janela, useCadastroNaUrl } from "../components/janela";
 import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Input, Select, Skeleton, cn } from "../components/ui";
@@ -32,8 +32,8 @@ export function useJornadas() {
 const DIAS = [
   ["segunda", "Segunda"], ["terca", "Terça"], ["quarta", "Quarta"], ["quinta", "Quinta"], ["sexta", "Sexta"], ["sabado", "Sábado"], ["domingo", "Domingo"],
 ] as const;
-type Dia = (typeof DIAS)[number][0];
-type DiaForm = Horario & { trabalha: boolean };
+export type Dia = (typeof DIAS)[number][0];
+export type DiaForm = Horario & { trabalha: boolean };
 
 /** Horário padrão de cada modalidade: CLT 8h com 1h de almoço (40h na semana); estágio 6h corridas (30h na semana). */
 const PADRAO: Record<string, DiaForm> = {
@@ -44,7 +44,7 @@ const PADRAO: Record<string, DiaForm> = {
 export const MODALIDADES = [{ valor: "2", rotulo: "CLT" }, { valor: "1", rotulo: "Estágio" }];
 export const nomeModalidade = (valor: string) => MODALIDADES.find((item) => item.valor === valor)?.rotulo ?? "";
 
-function estadoInicial(modalidade: string, jornada?: Jornada): Record<Dia, DiaForm> {
+export function estadoInicial(modalidade: string, jornada?: Jornada): Record<Dia, DiaForm> {
   const padrao = PADRAO[modalidade] ?? PADRAO["2"];
   return Object.fromEntries(DIAS.map(([chave]) => {
     const dia = jornada?.dias.find((item) => item.dia === chave);
@@ -75,7 +75,7 @@ const horas = (total: number) => `${Math.floor(total / 60)}h${total % 60 ? `${St
  * nunca acima de 10h, intervalo de 1h acima de 6h (30 min com convenção), 15 min entre 4h e 6h, 11h de descanso entre
  * um dia e o seguinte (art. 66), uma folga na semana.
  */
-function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
+export function regrasDaLei(modalidade: string, dias: Record<Dia, DiaForm>) {
   const erros: string[] = [];
   const avisos: string[] = [];
   if (modalidade !== "1" && modalidade !== "2") return { erros, avisos, semana: 0 };
@@ -231,27 +231,9 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
   const lei = regrasDaLei(modalidade, dias);
   const [erro, setErro] = useState("");
   const [campos, setCampos] = useState<Record<string, string>>({});
-  const mudar = (dia: Dia, parte: Partial<DiaForm>) => setDias((atual) => ({ ...atual, [dia]: { ...atual[dia], ...parte } }));
-  const primeiroDia = DIAS.find(([chave]) => dias[chave].trabalha)?.[0];
-  const copiarParaTodos = () => {
-    if (!primeiroDia) return;
-    const modelo = dias[primeiroDia];
-    setDias((atual) => Object.fromEntries(DIAS.map(([chave]) => [chave, atual[chave].trabalha ? { ...modelo, trabalha: true } : atual[chave]])) as Record<Dia, DiaForm>);
-  };
   const salvar = useMutation({
     mutationFn: () => {
-      const corpo: Record<string, string> = { nome, modalidade };
-      for (const [chave] of DIAS) {
-        const dia = dias[chave];
-        corpo[chave] = dia.trabalha ? "1" : "0";
-        corpo[`${chave}_entrada`] = dia.entrada;
-        corpo[`${chave}_saida`] = dia.saida;
-        corpo[`${chave}_pausa`] = dia.pausa ? "1" : "0";
-        corpo[`${chave}_refeicao_livre`] = dia.refeicaoLivre ? "1" : "0";
-        corpo[`${chave}_duracao_refeicao`] = dia.duracaoRefeicao;
-        corpo[`${chave}_saida_refeicao`] = dia.saidaRefeicao;
-        corpo[`${chave}_retorno_refeicao`] = dia.retornoRefeicao;
-      }
+      const corpo: Record<string, string> = { nome, modalidade, ...corpoDosDias(dias) };
       return api(jornada ? `/api/v1/empresa/jornadas/${jornada.id}` : "/api/v1/empresa/jornadas", { method: jornada ? "PUT" : "POST", body: JSON.stringify(corpo) });
     },
     onSuccess: async () => {
@@ -263,7 +245,6 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
       setCampos(error instanceof ApiError ? error.campos ?? {} : {});
     },
   });
-  const comErro = (chave: string) => (campos[chave] ? "border-danger ring-2 ring-danger/30" : "");
   return (
     <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); setErro(""); setCampos({}); salvar.mutate(); }}>
       <Card className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem] md:p-5">
@@ -283,78 +264,139 @@ export function JornadaForm({ jornada, aoFechar }: { jornada?: Jornada; aoFechar
           que ela bateu. Passou disso, conta a diferença inteira (CLT, art. 58, §1º).
         </p>
       </Card>
-      <Card className="grid gap-3 p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-5">
-          <h3 className="text-sm font-bold text-ink">Dias e horários</h3>
-          <Button type="button" variant="ghost" onClick={copiarParaTodos} disabled={!primeiroDia}>
-            <CopyCheck size={16} /> Usar o horário do primeiro dia em todos
-          </Button>
-        </div>
-        <ul className="divide-y divide-line">
-          {DIAS.map(([chave, rotulo]) => {
-            const dia = dias[chave];
-            return (
-              <li key={chave} className={cn("grid gap-3 px-4 py-3 md:grid-cols-[9rem_minmax(0,1fr)] md:items-center md:px-5", dia.trabalha ? "" : "bg-app")}>
-                <label className="flex items-center gap-2.5 text-sm font-semibold text-ink">
-                  <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.trabalha} onChange={(event) => mudar(chave, { trabalha: event.target.checked })} />
-                  {rotulo}
-                </label>
-                {dia.trabalha ? (
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))_auto_7rem_repeat(2,minmax(0,1fr))] sm:items-end">
-                    <Field label="Entrada"><Input type="time" aria-label={`Entrada de ${rotulo}`} className={comErro(`${chave}_entrada`)} value={dia.entrada} onChange={(event) => mudar(chave, { entrada: event.target.value })} /></Field>
-                    <Field label="Saída"><Input type="time" aria-label={`Saída de ${rotulo}`} className={comErro(`${chave}_saida`)} value={dia.saida} onChange={(event) => mudar(chave, { saida: event.target.value })} /></Field>
-                    <label className="col-span-2 flex h-10 items-center gap-2 whitespace-nowrap text-sm text-ink sm:col-span-1">
-                      <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.pausa} onChange={(event) => mudar(chave, { pausa: event.target.checked })} />
-                      Pausa para refeição
-                    </label>
-                    {dia.pausa ? (
-                      <>
-                        <Field label="Horário da refeição">
-                          <Select aria-label={`Horário da refeição de ${rotulo}`} value={dia.refeicaoLivre ? "livre" : "fixo"} onChange={(event) => mudar(chave, { refeicaoLivre: event.target.value === "livre" })}>
-                            <option value="fixo">Fixo</option>
-                            <option value="livre">Livre</option>
-                          </Select>
-                        </Field>
-                        {dia.refeicaoLivre ? (
-                          <Field label="Tempo de refeição" erro={campos[`${chave}_duracao_refeicao`]}><Input type="time" required aria-label={`Tempo de refeição de ${rotulo}`} className={comErro(`${chave}_duracao_refeicao`)} value={dia.duracaoRefeicao} onChange={(event) => mudar(chave, { duracaoRefeicao: event.target.value })} /></Field>
-                        ) : (
-                          <>
-                            <Field label="Sai para refeição"><Input type="time" aria-label={`Saída para refeição de ${rotulo}`} className={comErro(`${chave}_saida_refeicao`)} value={dia.saidaRefeicao} onChange={(event) => mudar(chave, { saidaRefeicao: event.target.value })} /></Field>
-                            <Field label="Volta da refeição"><Input type="time" aria-label={`Volta da refeição de ${rotulo}`} className={comErro(`${chave}_retorno_refeicao`)} value={dia.retornoRefeicao} onChange={(event) => mudar(chave, { retornoRefeicao: event.target.value })} /></Field>
-                          </>
-                        )}
-                      </>
-                    ) : null}
-                  </div>
-                ) : <p className="text-sm text-muted">Folga</p>}
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-      {modalidade && lei.semana ? (
-        <p className="text-sm text-muted">
-          Total na semana: <strong className="tabular-nums text-ink">{horas(lei.semana)}</strong>
-          {modalidade === "1" ? " (estágio: até 30h)" : " (CLT: até 44h)"}
-        </p>
-      ) : null}
-      {lei.erros.length ? (
-        <div className="grid gap-1 rounded-[12px] bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">
-          <strong>A lei não permite assim:</strong>
-          <ul className="list-disc pl-5">{lei.erros.map((texto) => <li key={texto}>{texto}</li>)}</ul>
-        </div>
-      ) : null}
-      {lei.avisos.length ? (
-        <div className="grid gap-1 rounded-[12px] bg-warning-bg px-3 py-2 text-sm text-warning" role="status">
-          <strong>Atenção:</strong>
-          <ul className="list-disc pl-5">{lei.avisos.map((texto) => <li key={texto}>{texto}</li>)}</ul>
-        </div>
-      ) : null}
+      <EditorDias modalidade={modalidade} dias={dias} setDias={setDias} campos={campos} />
       {erro && !lei.erros.length ? <Alerta>{campos.dias ?? erro}</Alerta> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={salvar.isPending || lei.erros.length > 0}>{salvar.isPending ? "Salvando…" : "Salvar jornada"}</Button>
         <Button type="button" variant="secondary" onClick={aoFechar}>Cancelar</Button>
       </div>
     </form>
+  );
+}
+
+/** Campos da jornada no formato que o servidor recebe (o mesmo na tela Jornadas e no fim do cadastro da empresa). */
+export function corpoDosDias(dias: Record<Dia, DiaForm>) {
+  const corpo: Record<string, string> = {};
+  for (const [chave] of DIAS) {
+    const dia = dias[chave];
+    corpo[chave] = dia.trabalha ? "1" : "0";
+    corpo[`${chave}_entrada`] = dia.entrada;
+    corpo[`${chave}_saida`] = dia.saida;
+    corpo[`${chave}_pausa`] = dia.pausa ? "1" : "0";
+    corpo[`${chave}_refeicao_livre`] = dia.refeicaoLivre ? "1" : "0";
+    corpo[`${chave}_duracao_refeicao`] = dia.duracaoRefeicao;
+    corpo[`${chave}_saida_refeicao`] = dia.saidaRefeicao;
+    corpo[`${chave}_retorno_refeicao`] = dia.retornoRefeicao;
+  }
+  return corpo;
+}
+
+/** Resumo em texto, no formato da lista de Jornadas ("Seg a Sex 08:00–17:00 · Sáb 08:00–12:00"), usado como a jornada da vaga. */
+export function resumoDosDias(dias: Record<Dia, DiaForm>) {
+  const curto: Record<Dia, string> = { segunda: "Seg", terca: "Ter", quarta: "Qua", quinta: "Qui", sexta: "Sex", sabado: "Sáb", domingo: "Dom" };
+  const grupos: Array<{ de: Dia; ate: Dia; horario: string; ultimo: number }> = [];
+  DIAS.forEach(([chave], i) => {
+    const dia = dias[chave];
+    if (!dia.trabalha) return;
+    const horario = `${dia.entrada}–${dia.saida}`;
+    const anterior = grupos[grupos.length - 1];
+    if (anterior && anterior.horario === horario && anterior.ultimo === i - 1) { anterior.ate = chave; anterior.ultimo = i; }
+    else grupos.push({ de: chave, ate: chave, horario, ultimo: i });
+  });
+  return grupos.map((grupo) => `${grupo.de === grupo.ate ? curto[grupo.de] : `${curto[grupo.de]} a ${curto[grupo.ate]}`} ${grupo.horario}`).join(" · ");
+}
+
+/**
+ * Dias e horários da jornada, com o total da semana e as regras da lei. A mesma tela no portal (Jornadas) e no fim do
+ * cadastro da empresa; `campos` marca em vermelho o que o servidor recusou.
+ */
+export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
+  modalidade: string; dias: Record<Dia, DiaForm>; setDias: Dispatch<SetStateAction<Record<Dia, DiaForm>>>; campos?: Record<string, string>;
+}) {
+  const lei = regrasDaLei(modalidade, dias);
+  const mudar = (dia: Dia, parte: Partial<DiaForm>) => setDias((atual) => ({ ...atual, [dia]: { ...atual[dia], ...parte } }));
+  const primeiroDia = DIAS.find(([chave]) => dias[chave].trabalha)?.[0];
+  const copiarParaTodos = () => {
+    if (!primeiroDia) return;
+    const modelo = dias[primeiroDia];
+    setDias((atual) => Object.fromEntries(DIAS.map(([chave]) => [chave, atual[chave].trabalha ? { ...modelo, trabalha: true } : atual[chave]])) as Record<Dia, DiaForm>);
+  };
+  const comErro = (chave: string) => (campos[chave] ? "border-danger ring-2 ring-danger/30" : "");
+  return (
+    <>
+      <Card className="grid gap-3 p-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-5">
+        <h3 className="text-sm font-bold text-ink">Dias e horários</h3>
+        <Button type="button" variant="ghost" onClick={copiarParaTodos} disabled={!primeiroDia}>
+          <CopyCheck size={16} /> Usar o horário do primeiro dia em todos
+        </Button>
+      </div>
+      {/* Layout pela largura do quadro (container query), não da tela: no cadastro o quadro é mais estreito que na janela do portal. */}
+      <ul className="@container divide-y divide-line">
+        {DIAS.map(([chave, rotulo]) => {
+          const dia = dias[chave];
+          return (
+            <li key={chave} className={cn("grid gap-3 px-4 py-4 @3xl:grid-cols-[8rem_minmax(0,1fr)] @3xl:items-start md:px-5", dia.trabalha ? "" : "bg-app")}>
+              <label className={cn("flex items-center gap-2.5 text-sm font-semibold text-ink", dia.trabalha ? "@3xl:mt-[30px] @3xl:h-11" : "")}>
+                <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.trabalha} onChange={(event) => mudar(chave, { trabalha: event.target.checked })} />
+                {rotulo}
+                {dia.trabalha ? null : <span className="ml-auto text-sm font-normal text-muted @3xl:hidden">Folga</span>}
+              </label>
+              {dia.trabalha ? (
+                <div className="grid gap-3">
+                  <div className="grid grid-cols-2 items-end gap-3 @md:grid-cols-3">
+                    <Field label="Entrada"><Input type="time" aria-label={`Entrada de ${rotulo}`} className={comErro(`${chave}_entrada`)} value={dia.entrada} onChange={(event) => mudar(chave, { entrada: event.target.value })} /></Field>
+                    <Field label="Saída"><Input type="time" aria-label={`Saída de ${rotulo}`} className={comErro(`${chave}_saida`)} value={dia.saida} onChange={(event) => mudar(chave, { saida: event.target.value })} /></Field>
+                    <label className="col-span-2 flex h-11 items-center gap-2 text-sm text-ink @md:col-span-1">
+                      <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--text)]" checked={dia.pausa} onChange={(event) => mudar(chave, { pausa: event.target.checked })} />
+                      Pausa para refeição
+                    </label>
+                  </div>
+                  {dia.pausa ? (
+                    <div className="grid grid-cols-2 items-end gap-3 @md:grid-cols-3">
+                      <div className="col-span-2 @md:col-span-1">
+                        <Field label="Horário da refeição">
+                          <Select aria-label={`Horário da refeição de ${rotulo}`} value={dia.refeicaoLivre ? "livre" : "fixo"} onChange={(event) => mudar(chave, { refeicaoLivre: event.target.value === "livre" })}>
+                            <option value="fixo">Fixo</option>
+                            <option value="livre">Livre</option>
+                          </Select>
+                        </Field>
+                      </div>
+                      {dia.refeicaoLivre ? (
+                        <Field label="Tempo de refeição" erro={campos[`${chave}_duracao_refeicao`]}><Input type="time" required aria-label={`Tempo de refeição de ${rotulo}`} className={comErro(`${chave}_duracao_refeicao`)} value={dia.duracaoRefeicao} onChange={(event) => mudar(chave, { duracaoRefeicao: event.target.value })} /></Field>
+                      ) : (
+                        <>
+                          <Field label="Sai para refeição"><Input type="time" aria-label={`Saída para refeição de ${rotulo}`} className={comErro(`${chave}_saida_refeicao`)} value={dia.saidaRefeicao} onChange={(event) => mudar(chave, { saidaRefeicao: event.target.value })} /></Field>
+                          <Field label="Volta da refeição"><Input type="time" aria-label={`Volta da refeição de ${rotulo}`} className={comErro(`${chave}_retorno_refeicao`)} value={dia.retornoRefeicao} onChange={(event) => mudar(chave, { retornoRefeicao: event.target.value })} /></Field>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              ) : <p className="hidden text-sm text-muted @3xl:block">Folga</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+    {modalidade && lei.semana ? (
+      <p className="text-sm text-muted">
+        Total na semana: <strong className="tabular-nums text-ink">{horas(lei.semana)}</strong>
+        {modalidade === "1" ? " (estágio: até 30h)" : " (CLT: até 44h)"}
+      </p>
+    ) : null}
+    {lei.erros.length ? (
+      <div className="grid gap-1 rounded-[12px] bg-danger-bg px-3 py-2 text-sm text-danger" role="alert">
+        <strong>A lei não permite assim:</strong>
+        <ul className="list-disc pl-5">{lei.erros.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+      </div>
+    ) : null}
+    {lei.avisos.length ? (
+      <div className="grid gap-1 rounded-[12px] bg-warning-bg px-3 py-2 text-sm text-warning" role="status">
+        <strong>Atenção:</strong>
+        <ul className="list-disc pl-5">{lei.avisos.map((texto) => <li key={texto}>{texto}</li>)}</ul>
+      </div>
+    ) : null}
+    </>
   );
 }

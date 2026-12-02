@@ -139,6 +139,15 @@ function telefoneValido(digitos: string): boolean {
   return digitos.length === 10 || digitos.length === 11;
 }
 
+/** Número bem escrito mas grande demais (mais de 7 dígitos antes da vírgula) recebe uma mensagem própria. */
+function mensagemSalario(valor: string): string {
+  const inteiro = valor.split(",")[0].replace(/\./g, "");
+  if (/^\d+$/.test(inteiro) && inteiro.replace(/^0+/, "").length > 7) {
+    return "Valor alto demais (o máximo é 9.999.999,00). Confira o número; os centavos vão depois da vírgula, como 1.850,00.";
+  }
+  return "Informe o salário ou a bolsa apenas com números, como 1.850,00.";
+}
+
 function salarioValido(valor: string): boolean {
   return /^(\d{1,3}(\.\d{3})+|\d{1,7})(,\d{2})?$/.test(valor);
 }
@@ -228,7 +237,7 @@ export function validarCadastro(body: unknown): { dados: CadastroValido | null; 
 
   const salario = textoBruto(vaga.salario);
   if (salario.length > 20) erros["vaga.salario"] = "O salário ou a bolsa aceita no máximo 20 caracteres.";
-  else if (!salarioValido(salario)) erros["vaga.salario"] = "Informe o salário ou a bolsa apenas com números, como 1.850,00.";
+  else if (!salarioValido(salario)) erros["vaga.salario"] = mensagemSalario(salario);
 
   const beneficios = limitar(vaga.beneficios, 255, "vaga.beneficios", "Os benefícios");
   const jornada = limitar(vaga.jornada, 255, "vaga.jornada", "A jornada");

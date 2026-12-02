@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Briefcase, CalendarDays, ChevronRight, Clock, ExternalLink, FileText, Plus, Search, ShieldCheck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
@@ -149,12 +149,59 @@ export function Inicio({ acessos = [], nome, abrirVaga }: { acessos?: Acesso[]; 
   );
 }
 
-/** Campo de busca com lupa, igual em todas as listas. */
+/**
+ * Campo de busca igual em todas as listas: fechado é só a lupa; ao clicar, abre deslizando até a largura toda, com a
+ * seta para voltar. Com texto digitado ele fica aberto (a lista está filtrada); voltar limpa a busca e fecha.
+ * Esc limpa (e, vazio, fecha); clicar fora só fecha se estiver vazio.
+ */
 export function CampoBusca({ valor, onChange, placeholder }: { valor: string; onChange: (valor: string) => void; placeholder: string }) {
+  const [aberto, setAberto] = useState(() => valor.trim() !== "");
+  const caixa = useRef<HTMLDivElement>(null);
+  const lupa = useRef<HTMLButtonElement>(null);
+  const campo = useRef<HTMLInputElement>(null);
+  const aberta = aberto || valor.trim() !== "";
+
+  useEffect(() => {
+    if (!aberta) return;
+    const fora = (evento: PointerEvent) => {
+      if (!caixa.current?.contains(evento.target as Node) && !campo.current?.value.trim()) setAberto(false);
+    };
+    document.addEventListener("pointerdown", fora);
+    return () => document.removeEventListener("pointerdown", fora);
+  }, [aberta]);
+
+  function fechar() {
+    onChange("");
+    setAberto(false);
+    // Devolve o foco para a lupa (quem usa teclado não se perde).
+    window.requestAnimationFrame(() => lupa.current?.focus());
+  }
+
   return (
-    <div className="relative min-w-0 flex-1">
-      <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
-      <Input className="pl-9" type="search" aria-label={placeholder} placeholder={placeholder} value={valor} onChange={(event) => onChange(event.target.value)} />
+    <div ref={caixa} className="campo-busca min-w-0" style={{ width: aberta ? "100%" : "2.75rem" }}>
+      {aberta ? (
+        <div className="campo-busca-aberto flex items-center gap-1.5">
+          <button type="button" onClick={fechar} aria-label="Fechar a busca"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] text-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--focus-ring)]/10 active:scale-[0.97]">
+            <ArrowLeft size={18} />
+          </button>
+          <div className="relative min-w-0 flex-1">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
+            <Input ref={campo} className="pl-9" type="search" autoFocus aria-label={placeholder} placeholder={placeholder} value={valor}
+              onChange={(event) => onChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                if (valor) onChange(""); else fechar();
+              }} />
+          </div>
+        </div>
+      ) : (
+        <button ref={lupa} type="button" onClick={() => setAberto(true)} aria-label={placeholder} title={placeholder} aria-expanded={false}
+          className="grid h-11 w-11 place-items-center rounded-[12px] border-[1.5px] border-control bg-surface text-muted transition-colors hover:border-ink hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--focus-ring)]/10 active:scale-[0.97]">
+          <Search size={18} />
+        </button>
+      )}
     </div>
   );
 }
