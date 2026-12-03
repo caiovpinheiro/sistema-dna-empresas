@@ -1,11 +1,11 @@
-import { ArrowLeft, ArrowRight, Briefcase, CalendarDays, ChevronRight, Clock, ExternalLink, FileText, Plus, Search, ShieldCheck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Briefcase, CalendarDays, ChevronRight, Clock, Download, ExternalLink, FileText, Plus, Search, ShieldCheck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, baixar } from "../lib/api";
 import { filtrar } from "../lib/busca";
 import { dataBr, dinheiro, haQuantoTempo, primeiroNome } from "../lib/formato";
-import { Alerta, Badge, Button, CabecalhoPagina, Card, CardTitulo, Empty, Field, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, Textarea, botao, chave } from "../components/ui";
+import { Alerta, Badge, Button, CabecalhoPagina, Card, CardTitulo, Empty, Field, FiltroChips, Input, LinkAcao, Resumo, Skeleton, StatCard, Textarea, botao, chave, cn } from "../components/ui";
 
 type Linha = Record<string, string | number | null>;
 export type Acesso = { href: string; label: string };
@@ -159,28 +159,51 @@ export function CampoBusca({ valor, onChange, placeholder }: { valor: string; on
   const caixa = useRef<HTMLDivElement>(null);
   const lupa = useRef<HTMLButtonElement>(null);
   const campo = useRef<HTMLInputElement>(null);
+  // Fechando: o campo continua na tela, encolhendo e sumindo, até a caixa voltar ao tamanho da lupa.
+  const [fechando, setFechando] = useState(false);
+  const [lupaVoltou, setLupaVoltou] = useState(false);
   const aberta = aberto || valor.trim() !== "";
+  const focarLupa = useRef(false);
 
   useEffect(() => {
     if (!aberta) return;
     const fora = (evento: PointerEvent) => {
-      if (!caixa.current?.contains(evento.target as Node) && !campo.current?.value.trim()) setAberto(false);
+      if (!caixa.current?.contains(evento.target as Node) && !campo.current?.value.trim()) recolher(false);
     };
     document.addEventListener("pointerdown", fora);
     return () => document.removeEventListener("pointerdown", fora);
   }, [aberta]);
 
+  // Segurança: se a transição não terminar (aba em segundo plano, por exemplo), a lupa volta mesmo assim.
+  useEffect(() => {
+    if (!fechando) return;
+    const timer = window.setTimeout(terminarDeFechar, 600);
+    return () => window.clearTimeout(timer);
+  }, [fechando]);
+
+  function recolher(devolverFoco: boolean) {
+    focarLupa.current = devolverFoco;
+    setAberto(false);
+    setFechando(true);
+  }
+
+  function terminarDeFechar() {
+    setFechando(false);
+    setLupaVoltou(true);
+    // Devolve o foco para a lupa (quem usa teclado não se perde).
+    if (focarLupa.current) window.requestAnimationFrame(() => lupa.current?.focus());
+  }
+
   function fechar() {
     onChange("");
-    setAberto(false);
-    // Devolve o foco para a lupa (quem usa teclado não se perde).
-    window.requestAnimationFrame(() => lupa.current?.focus());
+    recolher(true);
   }
 
   return (
-    <div ref={caixa} className="campo-busca min-w-0" style={{ width: aberta ? "100%" : "2.75rem" }}>
-      {aberta ? (
-        <div className="campo-busca-aberto flex items-center gap-1.5">
+    <div ref={caixa} className="campo-busca min-w-0" style={{ width: aberta ? "100%" : "2.75rem" }}
+      onTransitionEnd={(evento) => { if (fechando && evento.target === evento.currentTarget && evento.propertyName === "width") terminarDeFechar(); }}>
+      {aberta || fechando ? (
+        <div className={cn("flex items-center gap-1.5", fechando ? "campo-busca-saindo" : "campo-busca-aberto")}>
           <button type="button" onClick={fechar} aria-label="Fechar a busca"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] text-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--focus-ring)]/10 active:scale-[0.97]">
             <ArrowLeft size={18} />
@@ -197,8 +220,8 @@ export function CampoBusca({ valor, onChange, placeholder }: { valor: string; on
           </div>
         </div>
       ) : (
-        <button ref={lupa} type="button" onClick={() => setAberto(true)} aria-label={placeholder} title={placeholder} aria-expanded={false}
-          className="grid h-11 w-11 place-items-center rounded-[12px] border-[1.5px] border-control bg-surface text-muted transition-colors hover:border-ink hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--focus-ring)]/10 active:scale-[0.97]">
+        <button ref={lupa} type="button" onClick={() => { setLupaVoltou(false); setAberto(true); }} aria-label={placeholder} title={placeholder} aria-expanded={false}
+          className={cn("grid h-11 w-11 place-items-center rounded-[12px] border-[1.5px] border-control bg-surface text-muted transition-colors hover:border-ink hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--focus-ring)]/10 active:scale-[0.97]", lupaVoltou ? "campo-busca-lupa-volta" : "")}>
           <Search size={18} />
         </button>
       )}
@@ -323,7 +346,7 @@ export function Faturas() {
   const [situacao, setSituacao] = useState<"aberta" | "paga" | "todas" | "contestacoes">("aberta");
   const lista = useQuery({
     queryKey: ["faturas-empresa", situacao],
-    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean; contestacao?: string | null }>>(`/api/v1/empresa/faturas?situacao=${situacao === "contestacoes" ? "todas" : situacao}`),
+    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean; contestacao?: string | null; notas?: NotaDaFatura[] }>>(`/api/v1/empresa/faturas?situacao=${situacao === "contestacoes" ? "todas" : situacao}`),
     enabled: situacao !== "contestacoes",
   });
   const linhas = lista.data?.data ?? [];
@@ -349,6 +372,7 @@ export function Faturas() {
                 <Badge value={linha.situacao} tom={linha.situacao === "Em conferência" ? "warning" : undefined}>{linha.situacao}</Badge>
                 {linha.contestacao ? <SeloContestacao situacao={linha.contestacao} /> : null}
                 {linha.relatorio ? <Link to={`/faturas/${linha.id}`} className={botao(linha.situacao === "Em conferência" ? "primary" : "secondary", "botao", "sm")}>{linha.situacao === "Em conferência" ? "Conferir relatório" : "Relatório"}</Link> : null}
+                {linha.situacao === "Paga" ? linha.notas?.map((nota) => <BotoesNota key={nota.id} fatura={linha.id} nota={nota} varias={(linha.notas?.length ?? 0) > 1} />) : null}
                 {linha.situacao === "Aberta" && linha.link ? (
                   <a className={botao("primary", "botao h-9")} href={linha.link} target="_blank" rel="noreferrer">Pagar <ExternalLink size={14} /></a>
                 ) : null}
@@ -358,6 +382,34 @@ export function Faturas() {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+type NotaDaFatura = { id: string; tipo: string | null };
+
+/** Nota fiscal de uma fatura paga: abre o PDF numa aba nova ou baixa. Quando há mais de uma nota (CLT e estágio), diz qual é. */
+function BotoesNota({ fatura, nota, varias }: { fatura: string; nota: NotaDaFatura; varias: boolean }) {
+  const [erro, setErro] = useState("");
+  const [baixando, setBaixando] = useState(false);
+  const caminho = `/api/v1/empresa/faturas/${encodeURIComponent(fatura)}/notas/${encodeURIComponent(nota.id)}/pdf`;
+  const qual = varias && nota.tipo ? ` (${nota.tipo})` : "";
+  async function baixarNota() {
+    setErro("");
+    setBaixando(true);
+    try { await baixar(`${caminho}?baixar=1`, "nota-fiscal.pdf"); }
+    catch (falha) { setErro(falha instanceof ApiError ? falha.message : "Não foi possível baixar a nota fiscal."); }
+    finally { setBaixando(false); }
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <a className={botao("secondary", "botao", "sm")} href={caminho} target="_blank" rel="noreferrer">
+        <FileText size={14} /> Exibir nota fiscal{qual}
+      </a>
+      <button type="button" className={botao("secondary", "botao", "sm")} onClick={baixarNota} disabled={baixando} aria-label={`Baixar nota fiscal${qual}`}>
+        <Download size={14} /> {baixando ? "Baixando..." : `Baixar nota fiscal${qual}`}
+      </button>
+      {erro ? <span role="alert" className="basis-full text-xs text-red-700">{erro}</span> : null}
+    </span>
   );
 }
 

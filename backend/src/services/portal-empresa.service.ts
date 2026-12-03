@@ -198,11 +198,11 @@ export class PortalEmpresaService {
       const children: ItemMenu[] = [];
       for (const sub of grupos.filter((grupo) => grupo.menu === item.id_item)) {
         if (Number(sub.tipo) === 1) {
-          if (!vagaPj(sub.link)) children.push({ id: `s${sub.id_submenu}`, label: sub.descricao!.trim(), link: linkUtil(sub.link), children: [] });
+          if (!foraDoPortal(sub.link)) children.push({ id: `s${sub.id_submenu}`, label: sub.descricao!.trim(), link: linkUtil(sub.link), children: [] });
           continue;
         }
         const folhas = submenu2.rows
-          .filter((folha) => folha.id_submenu1 === sub.id_submenu && sub2Ids.has(String(folha.id_submenu2)) && folha.descricao && !vagaPj(folha.link))
+          .filter((folha) => folha.id_submenu1 === sub.id_submenu && sub2Ids.has(String(folha.id_submenu2)) && folha.descricao && !foraDoPortal(folha.link))
           .map((folha) => ({
             id: `s2${folha.id_submenu2}`,
             label: folha.descricao!.trim(),
@@ -369,6 +369,13 @@ export class PortalEmpresaService {
 
 function idsDe(valor: string | null | undefined): Set<string> {
   return new Set((valor ?? "").split("%").map((item) => item.trim()).filter(Boolean));
+}
+
+/** Telas do sistema antigo que o portal não tem: vaga PJ e o Banco de talentos (tirado do portal por decisão da DNA Work). */
+const LINKS_FORA_DO_PORTAL = new Set(["banco-de-talentos.php", "cadastrar-candidato.php"]);
+function foraDoPortal(link: string | null): boolean {
+  const base = (link ?? "").trim().split("?")[0];
+  return vagaPj(link) || LINKS_FORA_DO_PORTAL.has(base);
 }
 
 function vagaPj(link: string | null): boolean {

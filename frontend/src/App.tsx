@@ -69,7 +69,6 @@ const ROTAS = [
   "/feriados", "/feriados/novo", "/feriados/:id",
   "/ponto/colaboradores", "/ponto/colaborador/:id", "/ponto/relatorio", "/ponto/solicitacoes", "/ponto/permissoes", "/ponto/permissoes/:id",
   "/vagas", "/vagas/nova", "/vagas/:id", "/faturas", "/faturas/:id",
-  "/talentos", "/talentos/novo", "/talentos/:id",
   "/relatorios/encaminhamentos", "/relatorios/encaminhamentos/:id", "/relatorios/documentos", "/relatorios/documentos/:id",
   "/relatorios/seguro", "/relatorios/seguro/:id", "/relatorios/calendario", "/relatorios/calendario/:id",
   "/holerite", "/holerite/:id",
@@ -210,8 +209,6 @@ function Portal({ sessao }: { sessao: Sessao }) {
           {pathname.startsWith("/ponto/permissoes/") ? <Navigate to={`/usuarios/colaborador/${pathname.slice("/ponto/permissoes/".length)}`} replace /> : null}
           {pathname === "/vagas/nova" && tipoUrl !== "4" ? <VagaNova key={tipoUrl} tipo={tipoUrl} tipos={tipos} /> : null}
           {pathname === "/vagas/nova" && tipoUrl === "4" ? <Navigate to="/vagas" replace /> : null}
-          {pathname === "/talentos" ? <Listagem titulo="Banco de talentos" descricao="Pessoas cadastradas pela empresa para futuras vagas." caminho="/api/v1/empresa/talentos" novo="/talentos/novo" rotuloNovo="Cadastrar talento" singular="talento" plural="talentos" linkNome={(linha) => linha.id ? `/talentos/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Nome" }, { chave: "cidade", titulo: "Cidade" }, { chave: "bairro", titulo: "Bairro" }, { chave: "estado", titulo: "Estado" }, { chave: "ensino", titulo: "Ensino" }, { chave: "curso", titulo: "Curso" }, { chave: "datacadastro", titulo: "Cadastro" }]} /> : null}
-          {pathname === "/talentos/novo" ? <Formulario titulo="Cadastrar talento" destino="/api/v1/empresa/talentos" voltar="/talentos" campos={[["nome", "Nome", "text"], ["cpf", "CPF", "text"], ["email", "E-mail", "email"], ["celular", "Celular", "text"], ["cidade", "Cidade", "text"]]} /> : null}
           {pathname === "/relatorios/encaminhamentos" ? <Listagem titulo="Candidatos encaminhados" descricao="Pessoas que a DNA Work enviou para entrevista nas vagas da empresa." caminho="/api/v1/empresa/encaminhamentos" singular="encaminhamento" plural="encaminhamentos" linkNome={(linha) => linha.id ? `/relatorios/encaminhamentos/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Candidato" }, { chave: "cargo", titulo: "Vaga" }, { chave: "data", titulo: "Convocação" }, { chave: "data_entrevista", titulo: "Entrevista" }, { chave: "hora", titulo: "Hora" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
           {pathname === "/relatorios/documentos" ? <Listagem titulo="Documentos" descricao="Contratos e documentos de cada colaborador." caminho="/api/v1/empresa/documentos" singular="documento" plural="documentos" linkNome={(linha) => linha.id ? `/relatorios/documentos/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Colaborador" }, { chave: "documentos", titulo: "Contrato" }, { chave: "inicio", titulo: "Início" }, { chave: "situacao", titulo: "Situação" }]} /> : null}
           {pathname === "/relatorios/seguro" ? <Listagem titulo="Seguro de vida" descricao="Colaboradores cobertos pelo seguro e a vigência de cada um." caminho="/api/v1/empresa/seguro" singular="pessoa" plural="pessoas" linkNome={(linha) => linha.id ? `/relatorios/seguro/${linha.id}` : null} colunas={[{ chave: "nome", titulo: "Nome" }, { chave: "cargo", titulo: "Cargo" }, { chave: "cpf", titulo: "CPF" }, { chave: "inicio", titulo: "Início" }, { chave: "fim", titulo: "Fim" }]} /> : null}
@@ -579,7 +576,6 @@ function telaInterna(pathname: string) {
     [/^\/colaboradores\/(?!novo$)([^/]+)$/, "colaborador", "/colaboradores"],
     [/^\/contratados\/([^/]+)$/, "contratado", "/contratados"],
     [/^\/vagas\/(?!nova$)([^/]+)$/, "vaga", "/vagas"],
-    [/^\/talentos\/(?!novo$)([^/]+)$/, "talento", "/talentos"],
     [/^\/feriados\/(?!novo$)([^/]+)$/, "feriado", "/feriados"],
     [/^\/usuarios\/(?!novo$)([^/]+)$/, "usuario", "/usuarios"],
     [/^\/holerite\/([^/]+)$/, "holerite", "/holerite"],
@@ -652,8 +648,6 @@ function destinoDoLink(link: string): string {
   if (base === "buscar-vagas.php") return "/vagas";
   if (base === "cadastrar-vaga-estagio.php") return "/vagas/nova?tipo=1";
   if (base === "buscar-candidato.php") return "/colaboradores";
-  if (base === "banco-de-talentos.php") return "/talentos";
-  if (base === "cadastrar-candidato.php") return "/talentos/novo";
   if (base === "relatorio-encaminhamento.php") return "/relatorios/encaminhamentos";
   if (base === "relatorio-documento-pendente.php") return "/relatorios/documentos";
   if (base === "relatorio-seguro-de-vida.php") return "/relatorios/seguro";
@@ -682,7 +676,6 @@ const ICONES: Array<[RegExp, LucideIcon]> = [
   [/relat/, FileBarChart],
   [/holerite/, Receipt],
   [/fatura|financ/, Wallet],
-  [/talento/, UserSearch],
   [/contratad/, UserCheck],
   [/usu[aá]rio/, UserCog],
   [/colaborador/, Users],
@@ -745,7 +738,6 @@ const TITULOS: Array<[RegExp, string]> = [
   [/^\/jornadas/, "Jornadas de trabalho"],
   [/^\/feriados/, "Feriados"],
   [/^\/faturas/, "Faturas"],
-  [/^\/talentos/, "Banco de talentos"],
   [/^\/relatorios\/encaminhamentos/, "Candidatos encaminhados"],
   [/^\/relatorios\/documentos/, "Documentos"],
   [/^\/relatorios\/seguro/, "Seguro de vida"],

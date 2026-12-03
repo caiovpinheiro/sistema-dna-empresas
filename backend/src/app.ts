@@ -13,7 +13,8 @@ import { z } from "zod";
 import type { EmpresaConfig } from "./config.js";
 import { AppError } from "./lib/errors.js";
 import { pingServico, tokenDoServico } from "./lib/servico.js";
-import { ipDoPedido, registrarAcesso } from "./lib/registro-acesso.js";
+import { ipDoPedido, registrarAcesso, registrarUsoDosTermos } from "./lib/registro-acesso.js";
+import { TERMO_VERSAO } from "./lib/cadastro-texto.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
@@ -173,6 +174,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
       }
       if (request.user.empresaId) {
         await portal.registrarAcesso([request.user.empresaId], request.user.sub, request.user.email, false);
+        await registrarUsoDosTermos(db, request, { versao: TERMO_VERSAO, usuario: request.user.sub, empresa: request.user.empresaId });
       }
     }
   });
@@ -364,8 +366,6 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.get("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await permissoes.configuracao(request.user.empresaId!, idDe(request)) }));
   app.put("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await permissoes.salvar(request.user.empresaId!, idDe(request), request.body) }));
 
-  app.get("/api/v1/empresa/talentos", async (request) => ({ success: true, data: await dados.talentos(request.user.sub, request.user.empresaId!) }));
-  app.post("/api/v1/empresa/talentos", async (request) => ({ success: true, data: await dados.salvarTalento(request.user.sub, request.user.empresaId!, corpo(request.body)) }));
   app.get("/api/v1/empresa/encaminhamentos", async (request) => ({ success: true, data: await dados.encaminhamentos(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/documentos", async (request) => ({ success: true, data: await dados.documentos(request.user.sub, request.user.empresaId!) }));
   app.get("/api/v1/empresa/seguro", async (request) => ({ success: true, data: await dados.seguro(request.user.sub, request.user.empresaId!) }));
@@ -384,6 +384,17 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   // Relatório "Em conferência" aprovado pela empresa: o boleto (e a nota) sai na hora pelo interno.
   app.post("/api/v1/empresa/faturas/:id/aprovar", async (request) => ({ success: true, data: await dados.aprovarFatura(request.user.sub, request.user.empresaId!, idDe(request), request.user.email) }));
   app.get("/api/v1/empresa/contestacoes", async (request) => ({ success: true, data: await contestacao.doEmpresa(request.user.empresaId!) }));
+  // Nota fiscal da fatura: ?baixar=1 baixa; sem ele abre no navegador.
+  app.get("/api/v1/empresa/faturas/:id/notas/:nota/pdf", async (request, reply) => {
+    const { id, nota } = ler(z.object({ id: z.string().max(60), nota: z.string().max(60) }), request.params);
+    const baixar = (request.query as { baixar?: string } | undefined)?.baixar === "1";
+    const arquivo = await dados.pdfDaNota(request.user.sub, request.user.empresaId!, id, nota);
+    return reply
+      .header("content-type", "application/pdf")
+      .header("content-disposition", `${baixar ? "attachment" : "inline"}; filename="${arquivo.nome}"`)
+      .header("cache-control", "private, no-store")
+      .send(arquivo.pdf);
+  });
   app.get("/api/v1/empresa/faturas", async (request) => {
     const situacao = ler(z.object({ situacao: z.enum(["aberta", "paga", "todas"]).optional() }), request.query).situacao ?? "aberta";
     return { success: true, data: await dados.faturas(request.user.sub, request.user.empresaId!, situacao) };

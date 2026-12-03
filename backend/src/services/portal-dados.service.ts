@@ -289,7 +289,6 @@ const STATUS_CANCELADA = 6;
 function validarVaga(body: Record<string, string>) {
   const campos: Record<string, string> = {};
   const texto = (chave: string, limite = 4000) => String(body[chave] ?? "").trim().slice(0, limite);
-  const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
   const tipo = Number(body.tipo);
   if (tipo === 4) throw new AppError(422, "TIPO_INDISPONIVEL", "Não abrimos mais vaga PJ.");
   if (![1, 2].includes(tipo)) throw new AppError(422, "TIPO_INVALIDO", "A vaga precisa ser estágio ou CLT.");
@@ -299,16 +298,14 @@ function validarVaga(body: Record<string, string>) {
   if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 20) campos.quantidade = "Use um número de 1 a 20.";
   const salario = valorLegado(texto("salario", 40));
   if (!salario) campos.salario = "Informe o valor só com números, como 1.500,00.";
-  const cargaHoraria = texto("cargaHoraria", 3);
-  if (!(tipo === 1 ? ["20", "30"] : ["40", "44"]).includes(cargaHoraria)) campos.cargaHoraria = tipo === 1 ? "Estágio usa 20 ou 30 horas por semana." : "CLT usa 40 ou 44 horas por semana.";
-  const entrada = texto("entrada", 5);
-  const saida = texto("saida", 5);
-  if (!hora.test(entrada)) campos.entrada = "Informe a entrada.";
-  if (!hora.test(saida)) campos.saida = "Informe a saída.";
-  let sabado: { entrada: string; saida: string } | null = null;
-  if (body.sabado === "sim") {
-    sabado = { entrada: texto("sabadoEntrada", 5), saida: texto("sabadoSaida", 5) };
-    if (!hora.test(sabado.entrada) || !hora.test(sabado.saida)) campos.sabado = "Informe a entrada e a saída do sábado.";
+  // Jornada: os mesmos dias e horários (e as mesmas regras da lei) da tela Jornadas do portal.
+  let jornada: ReturnType<typeof validarJornada> | null = null;
+  // Os dias vêm como campos soltos (segunda, segunda_entrada…); validarJornada só lê esses.
+  try {
+    jornada = validarJornada({ ...body, nome: "Jornada da vaga", modalidade: tipo === 1 ? "1" : "2" });
+  } catch (erro) {
+    if (!(erro instanceof AppError)) throw erro;
+    campos.escala = erro.message;
   }
   const sexo = ["M", "F", "I"].includes(body.sexo) ? body.sexo : "I";
   const idade = Number(body.idade);
@@ -327,10 +324,38 @@ function validarVaga(body: Record<string, string>) {
   if (requisitos.length < 3) campos.requisitos = "Diga o que a pessoa precisa ter ou saber.";
   const primeiro = Object.values(campos)[0];
   if (primeiro) throw new AppError(422, "VALIDACAO", Object.keys(campos).length > 1 ? "Confira os campos marcados." : primeiro, campos);
+  const trabalhados = jornada!.dias.filter((dia) => dia.trabalha);
+  const semana = minutosNaSemana(jornada!.dias);
+  // O interno só conhece as cargas 20/30 (estágio) e 40/44 (CLT): vai a menor que cobre a semana da vaga.
+  const cargaHoraria = tipo === 1 ? (semana <= 20 * 60 ? "20" : "30") : (semana <= 40 * 60 ? "40" : "44");
   return {
-    tipo, cargo, quantidade, salario: salario!, cargaHoraria, entrada, saida, sabado, sexo, idade, idadeAte, aceitaMedio,
+    tipo, cargo, quantidade, salario: salario!, cargaHoraria, entrada: trabalhados[0].entrada, saida: trabalhados[0].saida,
+    dias: jornada!.dias, textoHorario: resumoDosDiasDaVaga(jornada!.dias), sexo, idade, idadeAte, aceitaMedio,
     atividades, requisitos, beneficios: texto("beneficios") || null,
   };
+}
+
+/** Minutos trabalhados na semana, já sem o intervalo de refeição. */
+function minutosNaSemana(dias: Array<{ trabalha: boolean; entrada: string; saida: string; pausa: boolean; refeicaoLivre: boolean; minutosRefeicao: number; saidaRefeicao: string; retornoRefeicao: string }>) {
+  const minutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+  const entre = (inicio: string, fim: string) => { const total = minutos(fim) - minutos(inicio); return total < 0 ? total + 1440 : total; };
+  return dias.filter((dia) => dia.trabalha).reduce((soma, dia) => {
+    const intervalo = !dia.pausa ? 0 : dia.refeicaoLivre ? dia.minutosRefeicao : entre(dia.saidaRefeicao, dia.retornoRefeicao);
+    return soma + entre(dia.entrada, dia.saida) - intervalo;
+  }, 0);
+}
+
+/** "Seg a Sex 08:00–17:00 · Sáb 08:00–12:00": dias seguidos com o mesmo horário ficam juntos. */
+function resumoDosDiasDaVaga(dias: Array<{ rotulo: string; trabalha: boolean; entrada: string; saida: string }>) {
+  const grupos: Array<{ de: string; ate: string; horario: string; ultimo: number }> = [];
+  dias.forEach((dia, i) => {
+    if (!dia.trabalha) return;
+    const horario = `${dia.entrada}–${dia.saida}`;
+    const anterior = grupos[grupos.length - 1];
+    if (anterior && anterior.horario === horario && anterior.ultimo === i - 1) { anterior.ate = dia.rotulo; anterior.ultimo = i; }
+    else grupos.push({ de: dia.rotulo, ate: dia.rotulo, horario, ultimo: i });
+  });
+  return grupos.map((grupo) => `${grupo.de === grupo.ate ? grupo.de : `${grupo.de} a ${grupo.ate}`} ${grupo.horario}`).join(" · ");
 }
 
 function situacaoVaga(status: unknown) {
@@ -1673,7 +1698,12 @@ export class PortalDadosService {
         salario: vaga.salario,
         horario_entrada: vaga.entrada,
         horario_saida: vaga.saida,
-        ...(vaga.sabado ? { sab_entrada: vaga.sabado.entrada, sab_saida: vaga.sabado.saida } : {}),
+        // Horário de cada dia e os dias de folga (o interno usa "sab" para sábado).
+        ...Object.fromEntries(vaga.dias.filter((dia) => dia.trabalha).flatMap((dia) => {
+          const nome = dia.chave === "sabado" ? "sab" : dia.chave;
+          return [[`${nome}_entrada`, dia.entrada], [`${nome}_saida`, dia.saida]];
+        })),
+        folga: vaga.dias.filter((dia) => !dia.trabalha).map((dia) => (dia.chave === "sabado" ? "sab" : dia.chave)),
         sexo: vaga.sexo,
         idade: vaga.idade,
         idade_ate: vaga.idadeAte,
@@ -1698,9 +1728,7 @@ export class PortalDadosService {
     const id = crypto.randomUUID();
     // dna_work.vaga.comparador é varchar(30): o UUID (36) estourava a coluna. Mesmo formato do cadastro público.
     const comparador = crypto.randomBytes(8).toString("hex");
-    const texto = vaga.sabado
-      ? `Segunda a sexta, ${vaga.entrada} às ${vaga.saida}; sábado, ${vaga.sabado.entrada} às ${vaga.sabado.saida}`
-      : `${vaga.entrada} às ${vaga.saida}`;
+    const texto = vaga.textoHorario.slice(0, 255);
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
@@ -2330,13 +2358,17 @@ export class PortalDadosService {
     const comItens = await this.temItens();
     const novas = await this.db.query<{
       id: string; valor: string; vencimento: string; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; asaas: string | null; relatorio: boolean;
-      contestacao: string | null;
+      contestacao: string | null; notas: Array<{ id: string; tipo: string | null }> | null;
     }>(`
       select c.id::text, c.valor::text, c.vencimento::text, c.data_pagamento::text as pagamento,
              c.url_pagamento as link, c.situacao, c.descricao as competencia, c.asaas_payment_id as asaas,
              ${comItens ? "(c.itens is not null and jsonb_array_length(c.itens) > 0)" : "false"} as relatorio,
              -- Situação da contestação mais recente (a empresa acompanha pela lista).
-             (select fc.situacao from dna_work.fatura_contestacao fc where fc.id_cobranca = c.id order by fc.criado_em desc limit 1) as contestacao
+             (select fc.situacao from dna_work.fatura_contestacao fc where fc.id_cobranca = c.id order by fc.criado_em desc limit 1) as contestacao,
+             -- Notas fiscais autorizadas (com PDF) desta cobrança: a empresa vê e baixa pela lista.
+             (select json_agg(json_build_object('id', n.id::text, 'tipo', n.tipo) order by n.tipo)
+                from dna_work.nota_asaas n
+               where n.id_cobranca = c.id and n.status = 'AUTHORIZED' and n.pdf_url is not null) as notas
       from dna_work.cobranca_asaas c
       where c.id_empresa = $1 and c.situacao <> 'cancelada'
     `, [empresaId]);
@@ -2374,6 +2406,7 @@ export class PortalDadosService {
         competencia: item.competencia,
         relatorio: item.relatorio,
         contestacao: item.contestacao,
+        notas: item.notas ?? [],
       })),
       ...antigas.rows.filter((item) => !item.asaas || !jaVeioDoAsaas.has(item.asaas)).map((item) => ({
         id: item.id,
@@ -2385,9 +2418,37 @@ export class PortalDadosService {
         competencia: item.mes && item.ano ? `${item.mes}/${item.ano}` : null,
         relatorio: false,
         contestacao: null,
+        notas: [] as Array<{ id: string; tipo: string | null }>,
       })),
     ].filter((item) => situacao === "todas" || (situacao === "paga" ? item.situacao === "Paga" : item.situacao !== "Paga"));
     return lista.sort((a, b) => String(b.vencimento ?? "").localeCompare(String(a.vencimento ?? "")));
+  }
+
+  /**
+   * PDF da nota fiscal de uma fatura da empresa. O PDF fica no Asaas (link público guardado pelo interno); o portal
+   * busca e entrega, para a empresa ver ou baixar sem sair do portal. Só endereços do Asaas (fora de produção, também
+   * localhost, para testes).
+   */
+  async pdfDaNota(usuarioId: string, empresaId: string, idCobranca: string, idNota: string) {
+    await this.garantir(usuarioId, empresaId);
+    const nota = (await this.db.query<{ pdf_url: string | null; tipo: string | null; descricao: string | null }>(`
+      select n.pdf_url, n.tipo, c.descricao
+      from dna_work.nota_asaas n
+      join dna_work.cobranca_asaas c on c.id = n.id_cobranca
+      where n.id::text = $1 and c.id::text = $2 and c.id_empresa = $3 and n.status = 'AUTHORIZED'
+    `, [idNota, idCobranca, empresaId])).rows[0];
+    if (!nota?.pdf_url) throw new AppError(404, "NOTA_NAO_ENCONTRADA", "Nota fiscal não encontrada.");
+    let endereco: URL;
+    try { endereco = new URL(nota.pdf_url); } catch { throw new AppError(502, "NOTA_SEM_PDF", "O PDF desta nota não está disponível agora."); }
+    const doAsaas = endereco.protocol === "https:" && (endereco.hostname === "asaas.com" || endereco.hostname.endsWith(".asaas.com"));
+    const local = process.env.NODE_ENV !== "production" && ["localhost", "127.0.0.1"].includes(endereco.hostname);
+    if (!doAsaas && !local) throw new AppError(502, "NOTA_SEM_PDF", "O PDF desta nota não está disponível agora.");
+    const resposta = await fetch(endereco, { signal: AbortSignal.timeout(20000) }).catch(() => null);
+    const tipo = resposta?.headers.get("content-type") ?? "";
+    if (!resposta?.ok || !tipo.includes("pdf")) throw new AppError(502, "NOTA_SEM_PDF", "O PDF desta nota não está disponível agora. Tente de novo em instantes.");
+    const competencia = (nota.descricao ?? "").match(/(\d{2})\/(\d{4})/);
+    const nome = `nota-fiscal${competencia ? `-${competencia[2]}-${competencia[1]}` : ""}${nota.tipo ? `-${semAcento(nota.tipo).toLowerCase()}` : ""}.pdf`;
+    return { nome, pdf: Buffer.from(await resposta.arrayBuffer()) };
   }
 
   async empresa(usuarioId: string, empresaId: string) {
@@ -2485,26 +2546,6 @@ export class PortalDadosService {
     return { id, nome, email };
   }
 
-  async talentos(usuarioId: string, empresaId: string) {
-    await this.garantir(usuarioId, empresaId);
-    const rows = await this.db.query(`
-      select id_candidato as id, nome, cpf, email, celular, bairro, cidade, estado, curso, modalidadecurso as ensino, datacadastro
-      from dna_work.candidato
-      where id_empresa = $1 order by nome limit 200
-    `, [empresaId]);
-    return rows.rows;
-  }
-
-  async salvarTalento(usuarioId: string, empresaId: string, body: Record<string, string>) {
-    await this.garantir(usuarioId, empresaId);
-    const id = crypto.randomUUID();
-    await this.db.query(`
-      insert into dna_work.candidato (id_candidato, nome, cpf, email, celular, cidade, datacadastro, id_empresa)
-      values ($1,$2,$3,$4,$5,$6,$7,$8)
-    `, [id, body.nome, body.cpf || null, body.email || null, body.celular || null, body.cidade || null, dataLegado(new Date().toISOString().slice(0, 10)), empresaId]);
-    return { id };
-  }
-
   async encaminhamentos(usuarioId: string, empresaId: string) {
     await this.garantir(usuarioId, empresaId);
     const rows = await this.db.query(`
@@ -2586,7 +2627,6 @@ export class PortalDadosService {
     if (tipo === "colaborador") return this.detalheColaborador(empresaId, id);
     if (tipo === "contratado") return this.detalheContratado(empresaId, id);
     if (tipo === "vaga") return this.detalheVaga(empresaId, id);
-    if (tipo === "talento") return this.detalheTalento(empresaId, id);
     if (tipo === "escala") return this.detalheEscala(empresaId, id);
     if (tipo === "carga") return this.detalheCarga(empresaId, id);
     if (tipo === "feriado") return this.detalheFeriado(empresaId, id);
@@ -2725,26 +2765,6 @@ export class PortalDadosService {
       ["Atividades", linha.atribuicaoes], ["Requisitos", linha.requisitos_desejaveis], ["Benefícios", linha.beneficios],
       ["Remoto", linha.remoto === 1 || linha.remoto === "1" ? "Sim" : linha.remoto ? "Não" : null],
       ["Responsável", linha.responsavel], ["Observação", linha.obs],
-    ]);
-  }
-
-  private async detalheTalento(empresaId: string, id: string) {
-    const rows = await this.db.query(`
-      select nome, nomesocial, cpf, datanascimento, email, celular, telefonefixo,
-             logradouro, numero, complemento, bairro, cidade, estado, cep,
-             modalidadecurso, curso, nome_escola, datacadastro, objetivo, pretencao_salarial
-      from dna_work.candidato
-      where id_candidato = $1 and id_empresa = $2
-    `, [id, empresaId]);
-    const linha = rows.rows[0];
-    if (!linha) return null;
-    return ficha(linha.nome, linha.curso, [
-      ["Nome", linha.nome], ["Nome social", linha.nomesocial], ["CPF", linha.cpf], ["Nascimento", linha.datanascimento],
-      ["E-mail", linha.email], ["Celular", linha.celular], ["Telefone", linha.telefonefixo],
-      ["Endereço", [linha.logradouro, linha.numero, linha.complemento].filter(Boolean).join(", ")],
-      ["Bairro", linha.bairro], ["Cidade", linha.cidade], ["Estado", linha.estado], ["CEP", linha.cep],
-      ["Ensino", linha.modalidadecurso], ["Curso", linha.curso], ["Escola", linha.nome_escola],
-      ["Cadastro", linha.datacadastro], ["Objetivo", linha.objetivo], ["Pretensão", dinheiro(linha.pretencao_salarial)],
     ]);
   }
 

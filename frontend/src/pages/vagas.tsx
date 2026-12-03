@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
 import { dataBr, dinheiro, haQuantoTempo } from "../lib/formato";
-import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Segmentos, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
+import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
 import { CampoBusca, type VagaLinha } from "./consultas";
 import { combina } from "../lib/busca";
+import { EditorDias, corpoDosDias, estadoInicial, regrasDaLei, resumoDosDias, useJornadas, type Dia, type DiaForm } from "./jornadas";
 
 type Situacao = "aberta" | "pausada" | "contratada" | "fechada" | "todas";
 export type TipoVaga = "1" | "2";
@@ -93,7 +94,7 @@ export function VagasPage({ tipos }: { tipos: TipoVaga[] }) {
           <div className="hidden overflow-x-auto lg:block">
             <table className="data-table">
               <thead>
-                <tr><th>Cargo</th><th>Modalidade</th><th className="text-center">Posições</th><th className="text-right">Salário / bolsa</th><th>Cidade</th><th>Abertura</th><th>Situação</th><th><span className="sr-only">Abrir</span></th></tr>
+                <tr><th>Cargo</th><th>Modalidade</th><th className="text-center">Quantidade</th><th className="text-right">Salário / bolsa</th><th>Cidade</th><th>Abertura</th><th>Situação</th><th><span className="sr-only">Abrir</span></th></tr>
               </thead>
               <tbody>
                 {linhas.map((vaga) => (
@@ -150,15 +151,16 @@ function codigoCurto(codigo: string | null) {
 }
 
 type Valores = {
-  cargo: string; quantidade: string; salario: string; cargaHoraria: string; entrada: string; saida: string;
-  sabado: "" | "sim"; sabadoEntrada: string; sabadoSaida: string; sexo: "I" | "F" | "M"; idade: string; idadeAte: string;
+  cargo: string; quantidade: string; salario: string;
+  /** Dias e horários da vaga, no mesmo formato da tela Jornadas; `modelo` é a jornada cadastrada usada como ponto de partida. */
+  escala: Record<Dia, DiaForm>; modelo: string;
+  sexo: "I" | "F" | "M"; idade: string; idadeAte: string;
   aceitaMedio: "" | "sim" | "nao"; atividades: string; requisitos: string; beneficios: string;
 };
 
 function vazio(tipo: TipoVaga): Valores {
   return {
-    cargo: "", quantidade: "1", salario: "", cargaHoraria: tipo === "1" ? "30" : "44", entrada: "", saida: "",
-    sabado: "", sabadoEntrada: "", sabadoSaida: "", sexo: "I", idade: tipo === "1" ? "16" : "18", idadeAte: "",
+    cargo: "", quantidade: "1", salario: "", escala: estadoInicial(tipo), modelo: "", sexo: "I", idade: tipo === "1" ? "16" : "18", idadeAte: "",
     aceitaMedio: "", atividades: "", requisitos: "", beneficios: "",
   };
 }
@@ -171,9 +173,11 @@ function conferir(tipo: TipoVaga, v: Valores) {
   const quantidade = Number(v.quantidade);
   if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 20) erros.quantidade = "Use um número de 1 a 20.";
   if (!/^\s*(R\$)?\s*\d[\d.]*(,\d{1,2})?\s*$/.test(v.salario)) erros.salario = "Informe o valor só com números, como 1.500,00.";
-  if (!hora.test(v.entrada)) erros.entrada = "Informe a entrada.";
-  if (!hora.test(v.saida)) erros.saida = "Informe a saída.";
-  if (v.sabado === "sim" && (!hora.test(v.sabadoEntrada) || !hora.test(v.sabadoSaida))) erros.sabado = "Informe a entrada e a saída do sábado.";
+  const dias = Object.values(v.escala);
+  const lei = regrasDaLei(tipo, v.escala);
+  if (!dias.some((dia) => dia.trabalha)) erros.escala = "Marque pelo menos um dia de trabalho.";
+  else if (dias.some((dia) => dia.trabalha && (!hora.test(dia.entrada) || !hora.test(dia.saida)))) erros.escala = "Informe a entrada e a saída de cada dia de trabalho.";
+  else if (lei.erros.length) erros.escala = lei.erros[0];
   const idade = Number(v.idade);
   const ate = Number(v.idadeAte);
   if (!Number.isInteger(idade) || idade < 14 || idade > 80) erros.idade = "Idade de 14 a 80.";
@@ -203,11 +207,11 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
   const trocarTipo = (novo: TipoVaga) => {
     if (novo === tipo) return;
     setTipo(novo);
-    setValores((atual) => ({ ...atual, cargaHoraria: novo === "1" ? "30" : "44", idade: atual.idade === (tipo === "1" ? "16" : "18") ? (novo === "1" ? "16" : "18") : atual.idade, aceitaMedio: "" }));
+    setValores((atual) => ({ ...atual, escala: estadoInicial(novo), modelo: "", idade: atual.idade === (tipo === "1" ? "16" : "18") ? (novo === "1" ? "16" : "18") : atual.idade, aceitaMedio: "" }));
     setCampos({});
   };
   const salvar = useMutation({
-    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...valores }) }),
+    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...valores, escala: undefined, modelo: undefined, ...corpoDosDias(valores.escala) }) }),
     onSuccess: async (resposta) => {
       await client.invalidateQueries();
       setCriada({ id: resposta.data.id, cargo: valores.cargo.trim(), codigo: resposta.data.codigo });
@@ -219,16 +223,26 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
     },
   });
   const quantidade = Number(valores.quantidade);
-  const horario = valores.entrada && valores.saida
-    ? `Seg a sex, ${valores.entrada} às ${valores.saida}${valores.sabado === "sim" && valores.sabadoEntrada && valores.sabadoSaida ? `; sáb, ${valores.sabadoEntrada} às ${valores.sabadoSaida}` : ""}`
-    : "";
+  const horario = resumoDosDias(valores.escala);
+  const semana = regrasDaLei(tipo, valores.escala).semana;
+  const jornadas = useJornadas();
+  const modelos = (jornadas.data?.data ?? []).filter((jornada) => jornada.modalidade === tipo && jornada.completa);
+  const usarModelo = (id: string) => {
+    const jornada = modelos.find((item) => String(item.id) === id);
+    setValores((atual) => ({ ...atual, modelo: id, escala: jornada ? estadoInicial(tipo, jornada) : atual.escala }));
+    if (campos.escala) setCampos((atual) => ({ ...atual, escala: "" }));
+  };
+  const definirEscala = (valor: Record<Dia, DiaForm> | ((atual: Record<Dia, DiaForm>) => Record<Dia, DiaForm>)) => {
+    setValores((atual) => ({ ...atual, escala: typeof valor === "function" ? valor(atual.escala) : valor }));
+    if (campos.escala) setCampos((atual) => ({ ...atual, escala: "" }));
+  };
   const resumo: Array<[string, string]> = [
     ["Modalidade", info.nome],
     ...(tipo === "1" ? [["Ensino médio", valores.aceitaMedio === "sim" ? "Aceita" : valores.aceitaMedio === "nao" ? "Não aceita" : ""] as [string, string]] : []),
     ["Cargo", valores.cargo.trim()],
-    ["Posições", Number.isInteger(quantidade) && quantidade > 0 ? String(quantidade) : ""],
+    ["Quantidade", Number.isInteger(quantidade) && quantidade > 0 ? String(quantidade) : ""],
     [info.salario, valores.salario.trim() ? dinheiro(valores.salario) : ""],
-    ["Carga", `${valores.cargaHoraria}h por semana`],
+    ["Carga", semana ? `${Math.floor(semana / 60)}h${semana % 60 ? String(semana % 60).padStart(2, "0") : ""} por semana` : ""],
     ["Horário", horario],
     ["Idade", valores.idade && valores.idadeAte ? `${valores.idade} a ${valores.idadeAte} anos` : ""],
   ];
@@ -313,7 +327,7 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
               <Field className="sm:col-span-4" label="Cargo" erro={campos.cargo}>
                 <Input autoFocus maxLength={180} placeholder={tipo === "1" ? "Ex.: Estagiário administrativo" : "Ex.: Auxiliar administrativo"} value={valores.cargo} onChange={mudar("cargo")} aria-invalid={Boolean(campos.cargo)} />
               </Field>
-              <Field className="sm:col-span-2" label="Posições" erro={campos.quantidade}>
+              <Field className="sm:col-span-2" label="Quantidade" dica="pessoas" erro={campos.quantidade}>
                 <Input type="number" inputMode="numeric" min={1} max={20} value={valores.quantidade} onChange={mudar("quantidade")} aria-invalid={Boolean(campos.quantidade)} />
               </Field>
               <Field className="sm:col-span-3" label={`${info.salario} (R$)`} erro={campos.salario}>
@@ -322,30 +336,17 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
             </div>
           </Bloco>
 
-          <Bloco numero={3} titulo="Jornada" texto="Carga por semana e o horário de segunda a sexta." feito={Boolean(valores.entrada && valores.saida)}>
-            <div className="grid gap-3 sm:grid-cols-6">
-              <div className="grid content-start gap-1.5 sm:col-span-2">
-                <span className="text-sm font-medium text-ink">Carga semanal</span>
-                <Segmentos rotulo="Carga semanal" valor={valores.cargaHoraria} onChange={(valor) => definir("cargaHoraria", valor)}
-                  opcoes={(tipo === "1" ? ["20", "30"] : ["40", "44"]).map((horas) => ({ id: horas, rotulo: `${horas}h` }))} />
-              </div>
-              <Field className="sm:col-span-2" label="Entrada" erro={campos.entrada}>
-                <Input type="time" value={valores.entrada} onChange={mudar("entrada")} aria-invalid={Boolean(campos.entrada)} />
+          <Bloco numero={3} titulo="Jornada" texto="Os dias e o horário de cada dia. Dá para partir de uma jornada já cadastrada." feito={!conferir(tipo, valores).escala}>
+            {modelos.length ? (
+              <Field label="Usar uma jornada cadastrada" dica="opcional">
+                <Select aria-label="Usar uma jornada cadastrada" value={valores.modelo} onChange={(event) => usarModelo(event.target.value)}>
+                  <option value="">Montar o horário aqui</option>
+                  {modelos.map((jornada) => <option key={jornada.id} value={String(jornada.id)}>{jornada.nome} · {jornada.resumo}</option>)}
+                </Select>
               </Field>
-              <Field className="sm:col-span-2" label="Saída" erro={campos.saida}>
-                <Input type="time" value={valores.saida} onChange={mudar("saida")} aria-invalid={Boolean(campos.saida)} />
-              </Field>
-            </div>
-            <label className="flex w-fit items-center gap-2 text-sm font-medium text-ink">
-              <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={valores.sabado === "sim"} onChange={(event) => definir("sabado", event.target.checked ? "sim" : "")} />
-              Também trabalha aos sábados
-            </label>
-            {valores.sabado === "sim" ? (
-              <div className="grid gap-3 sm:grid-cols-6">
-                <Field className="sm:col-span-2" label="Entrada no sábado"><Input type="time" value={valores.sabadoEntrada} onChange={mudar("sabadoEntrada")} /></Field>
-                <Field className="sm:col-span-2" label="Saída no sábado" erro={campos.sabado}><Input type="time" value={valores.sabadoSaida} onChange={mudar("sabadoSaida")} /></Field>
-              </div>
             ) : null}
+            <EditorDias modalidade={tipo} dias={valores.escala} setDias={definirEscala} />
+            {campos.escala ? <p className="text-sm text-danger" role="alert">{campos.escala}</p> : null}
           </Bloco>
 
           <Bloco numero={4} titulo="Perfil do candidato" texto="Faixa de idade e sexo aceitos." feito={Boolean(valores.idade && valores.idadeAte)}>

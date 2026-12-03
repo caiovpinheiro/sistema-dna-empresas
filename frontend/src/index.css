@@ -418,13 +418,21 @@ button, a {
 .campo-busca { box-sizing: content-box; overflow: hidden; padding: 4px; margin: -4px; transition: width 420ms cubic-bezier(0.32, 1.1, 0.5, 1); }
 .campo-busca-aberto { animation: campo-busca-entra 380ms 60ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes campo-busca-entra { from { opacity: 0; transform: translateX(-12px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+/* Fechando: o campo some desfocando enquanto a caixa encolhe; no fim a lupa volta com um pequeno "pulo". */
+.campo-busca-saindo { pointer-events: none; animation: campo-busca-sai 300ms cubic-bezier(0.4, 0, 0.6, 1) both; }
+@keyframes campo-busca-sai { from { opacity: 1; transform: none; filter: none; } to { opacity: 0; transform: translateX(-12px); filter: blur(4px); } }
+.campo-busca-lupa-volta { animation: campo-busca-lupa 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes campo-busca-lupa { from { opacity: 0; transform: scale(0.6) rotate(-20deg); } to { opacity: 1; transform: none; } }
 /* Com "reduzir movimento" (ex.: Windows com "Efeitos de animação" desligado) a busca ainda abre, só que mais curta,
    sem o "assento" no fim e sem o deslize do conteúdo: só aparece suave. */
 @media (prefers-reduced-motion: reduce) {
   .campo-busca { transition: width 380ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .campo-busca-aberto { animation: campo-busca-aparece 320ms 60ms ease-out both; }
+  .campo-busca-saindo { animation: campo-busca-some 260ms ease-in both; }
+  .campo-busca-lupa-volta { animation: campo-busca-aparece 260ms ease-out both; }
 }
 @keyframes campo-busca-aparece { from { opacity: 0; } to { opacity: 1; } }
+@keyframes campo-busca-some { from { opacity: 1; } to { opacity: 0; } }
 
 /* Cadastro: halo laranja que segue o mouse em volta do campo (nasce no ponteiro e cresce ao passar o mouse). */
 @property --brilho-raio { syntax: "<length>"; inherits: false; initial-value: 0px; }

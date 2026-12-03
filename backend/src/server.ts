@@ -1,7 +1,7 @@
 import { loadEmpresaConfig } from "./config.js";
 import { createPool } from "./db/pool.js";
 import { buildEmpresaApp } from "./app.js";
-import { criarTabelaAcesso, limparAcessosAntigos } from "./lib/registro-acesso.js";
+import { criarTabelaAcesso, criarTabelaUsoDosTermos, limparAcessosAntigos } from "./lib/registro-acesso.js";
 import { iniciarMonitorRep } from "./lib/monitor-rep.js";
 import { criarTabelaContestacao } from "./services/contestacao.service.js";
 
@@ -122,6 +122,7 @@ try {
 await criarTabelaContestacao(db);
 // Registro de acesso (Marco Civil, art. 15): tabela própria, apagada depois de 6 meses. Limpa ao subir e uma vez por dia.
 await criarTabelaAcesso(db);
+await criarTabelaUsoDosTermos(db);
 const limparAcessos = () => limparAcessosAntigos(db).catch((error) => console.warn("limpeza do registro de acesso falhou", (error as Error).message));
 await limparAcessos();
 const limpeza = setInterval(() => void limparAcessos(), 24 * 60 * 60 * 1000);

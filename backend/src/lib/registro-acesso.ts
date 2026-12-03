@@ -65,3 +65,46 @@ export async function registrarAcesso(
     request.log.warn({ message: (error as Error).message }, "registro de acesso não gravado");
   }
 }
+
+/**
+ * Prova do aceite tácito dos Termos (cláusulas 12.3 e 13.2): para cada empresa, a primeira vez que ela usou o portal
+ * com cada versão dos Termos em vigor (data, hora, IP, usuário). Uma linha por empresa e versão, guardada sem prazo
+ * (defesa em processo, LGPD art. 7º, VI) — diferente do registro de acesso, que sai depois de 6 meses.
+ */
+export async function criarTabelaUsoDosTermos(db: Pool): Promise<void> {
+  await db.query(`
+    create table if not exists dna_work.termo_uso_empresa (
+      id_empresa varchar(40) not null,
+      versao varchar(20) not null,
+      primeiro_acesso timestamptz not null default now(),
+      id_usuario varchar(40) not null,
+      ip varchar(64) not null,
+      navegador varchar(512),
+      primary key (id_empresa, versao)
+    )
+  `);
+}
+
+// Empresas já registradas na versão atual, para não ir ao banco a cada pedido.
+const usoRegistrado = new Set<string>();
+
+/** Registra o uso do portal pela empresa na versão dos Termos em vigor (só a primeira vez). Falha só vira aviso. */
+export async function registrarUsoDosTermos(
+  db: Pool,
+  request: FastifyRequest,
+  dados: { versao: string; usuario: string; empresa: string },
+): Promise<void> {
+  const chave = `${dados.empresa}|${dados.versao}`;
+  if (usoRegistrado.has(chave)) return;
+  try {
+    const navegador = String(request.headers["user-agent"] ?? "").slice(0, 512) || null;
+    await db.query(
+      `insert into dna_work.termo_uso_empresa (id_empresa, versao, id_usuario, ip, navegador)
+       values ($1, $2, $3, $4, $5) on conflict (id_empresa, versao) do nothing`,
+      [dados.empresa, dados.versao, dados.usuario, ipDoPedido(request), navegador],
+    );
+    usoRegistrado.add(chave);
+  } catch (error) {
+    request.log.warn({ message: (error as Error).message }, "uso dos termos não gravado");
+  }
+}
