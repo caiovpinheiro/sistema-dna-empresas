@@ -215,7 +215,11 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.post("/api/v1/publico/cadastro", limiteCadastro, async (request) => {
     const bruto = request.body;
     const website = bruto && typeof bruto === "object" && "website" in bruto ? String((bruto as { website?: unknown }).website ?? "") : "";
-    if (website.trim()) throw new AppError(422, "CADASTRO_RECUSADO", "Não foi possível concluir o cadastro.");
+    if (website.trim()) {
+      // Campo-armadilha preenchido: robô, ou preenchimento automático do navegador. Fica no log para conferir.
+      request.log.warn({ ip: ipDoPedido(request), tamanho: website.length }, "cadastro público recusado: campo-armadilha preenchido");
+      throw new AppError(422, "CADASTRO_RECUSADO", "Não foi possível concluir o cadastro. Se você não é um robô, recarregue a página e tente de novo; se continuar, fale com a DNA Work.");
+    }
     return { success: true, data: await cadastro.concluir(bruto, ipDoPedido(request)) };
   });
 

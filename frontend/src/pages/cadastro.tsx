@@ -580,8 +580,12 @@ export function CadastroPage() {
           setErros(locais);
         }
         if (error.code === "EMPRESA_EXISTENTE") setExiste(true);
+      } else if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) {
+        // Sem resposta do servidor (internet caiu, conexão cortada no meio).
+        setAviso("Não conseguimos falar com o servidor. Confira a internet e clique em Concluir cadastro de novo.");
       } else {
-        setAviso("Não foi possível concluir o cadastro.");
+        console.error("cadastro: falha ao enviar", error);
+        setAviso(`Não foi possível enviar o cadastro por um erro nesta página (${error instanceof Error ? error.message : String(error)}). Recarregue a página e tente de novo; se continuar, fale com a DNA Work.`);
       }
     } finally {
       setEnviando(false);
@@ -659,7 +663,10 @@ export function CadastroPage() {
                 <button type="button" className="font-bold text-link underline" onClick={comecarDoZero}>Começar do zero</button>
               </div>
             ) : null}
-            <input className="absolute -left-[9999px] h-0 w-0" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={form.website} onChange={(event) => definir("website", event.target.value)} />
+            {/* Campo-armadilha contra robôs: pessoa não vê nem preenche. O nome não pode ser reconhecível ("website", "url",
+                "site"...), senão o preenchimento automático do navegador ou do gerenciador de senhas põe o site da empresa
+                aqui e o servidor recusa o cadastro como se fosse robô. No envio, o valor continua indo como "website". */}
+            <input className="absolute -left-[9999px] h-0 w-0" tabIndex={-1} autoComplete="new-password" aria-hidden="true" name="dna_campo_controle_x7" id="dna_campo_controle_x7" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" value={form.website} onChange={(event) => definir("website", event.target.value)} />
             {etapa === 1 ? (
               <section>
                 <Cabeca titulo="Vamos conhecer sua empresa" texto={modoEmpresa === "pendente" ? "Informe o CNPJ. Buscamos os dados da empresa para você." : "Confira os dados da empresa e conte quem é o responsável pelo cadastro."} />
