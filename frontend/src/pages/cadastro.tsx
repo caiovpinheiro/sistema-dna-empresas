@@ -7,12 +7,14 @@ import { DnaWorkLogo } from "../components/dna-work-logo";
 import { EditorDias, corpoDosDias as corpoDaEscala, estadoInicial, regrasDaLei, resumoDosDias, type Dia, type DiaForm } from "./jornadas";
 
 type Modalidade = "clt" | "estagio";
-type Clausula = { titulo: string; texto: string };
+type BlocoTermo = { antes?: string; rotulo?: string; texto: string; item?: boolean };
+type SecaoTermo = { titulo: string; grupo: string | null; blocos: BlocoTermo[] };
+const POLITICA_DE_PRIVACIDADE = "https://dnawork.ai/politica-de-privacidade";
 type Termos = {
   versao: string;
   titulo: string;
   aviso: string;
-  clausulas: Clausula[];
+  secoes: SecaoTermo[];
   modalidades: Record<Modalidade, { titulo: string; itens: string[] }>;
 };
 type Consulta = {
@@ -79,6 +81,12 @@ const VAZIO: Formulario = {
   cidadevaga: "", ufvaga: "", atividades: "", termos: false, poderes: false, website: "",
 };
 
+/** "SA" tem 2 letras mas não é estado: a mensagem diz o que está errado de fato. */
+function mensagemUf(valor: string) {
+  const uf = valor.trim().toUpperCase();
+  return uf.length === 2 ? `${uf} não é a sigla de um estado. Use, por exemplo, SP, RJ ou MG.` : "Informe a sigla do estado com 2 letras, como SP.";
+}
+
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 const ETAPAS = ["Sua empresa", "Primeira vaga", "Aceite dos termos"];
 const CAMPOS_EMPRESA = ["razao", "fantasia", "telefone", "cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf"] as const;
@@ -86,6 +94,34 @@ const CAMPOS_EMPRESA = ["razao", "fantasia", "telefone", "cep", "logradouro", "n
 // "pendente": só o CNPJ aparece. "encontrado": a Receita devolveu os dados e mostramos um resumo.
 // "manual": a consulta não achou a empresa (ou a pessoa quis corrigir) e todos os campos aparecem.
 type ModoEmpresa = "pendente" | "encontrado" | "manual";
+
+/**
+ * Rascunho do cadastro neste navegador (localStorage), para recarregar a página sem perder o que foi digitado.
+ * Fica 3 dias; sai ao concluir ou em "Começar do zero". Os aceites (termos e poderes) não são guardados: a pessoa
+ * marca de novo, e o campo-isca contra robôs também não.
+ */
+const CHAVE_RASCUNHO = "dna-cadastro-rascunho";
+const VALIDADE_RASCUNHO = 3 * 24 * 60 * 60 * 1000;
+type Rascunho = { v: 1; salvoEm: number; form: Formulario; etapa: number; modoEmpresa: ModoEmpresa; faltando: string[]; mesmoEndereco: boolean; existe: boolean };
+
+function lerRascunho(): Rascunho | null {
+  try {
+    const bruto = window.localStorage.getItem(CHAVE_RASCUNHO);
+    if (!bruto) return null;
+    const rascunho = JSON.parse(bruto) as Rascunho;
+    if (rascunho?.v !== 1 || !rascunho.form || Date.now() - rascunho.salvoEm > VALIDADE_RASCUNHO) {
+      window.localStorage.removeItem(CHAVE_RASCUNHO);
+      return null;
+    }
+    return { ...rascunho, form: { ...VAZIO, ...rascunho.form, termos: false, poderes: false, website: "" }, etapa: Math.min(Math.max(rascunho.etapa, 1), 3) };
+  } catch {
+    return null;
+  }
+}
+
+function apagarRascunho() {
+  try { window.localStorage.removeItem(CHAVE_RASCUNHO); } catch { /* navegador sem armazenamento: nada a apagar */ }
+}
 
 function digitos(valor: string, maximo: number) {
   return valor.replace(/\D/g, "").slice(0, maximo);
@@ -169,7 +205,7 @@ function errosDoFormulario(form: Formulario, etapa: number): Record<string, stri
     if (!/^[0-9A-Za-z/-]{1,10}$/.test(form.numero.trim())) por("numero", "Informe o número com até 10 caracteres, ou S/N.");
     if (texto(form.bairro, 50).trim().length < 2) por("bairro", "Informe o bairro com até 50 caracteres.");
     if (texto(form.cidade, 100).trim().length < 2) por("cidade", "Informe a cidade.");
-    if (!UFS.includes(form.uf.toUpperCase())) por("uf", "Informe a UF com 2 letras.");
+    if (!UFS.includes(form.uf.toUpperCase())) por("uf", mensagemUf(form.uf));
   }
   if (etapa === 2 || etapa === 3) {
     if (form.modalidade !== "clt" && form.modalidade !== "estagio") por("modalidade", "Escolha CLT ou estágio.");
@@ -182,7 +218,7 @@ function errosDoFormulario(form: Formulario, etapa: number): Record<string, stri
     else if (lei.erros.length) por("escala", lei.erros[0]);
     if (texto(form.endereco, 255).trim().length < 3) por("endereco", "Informe o endereço de trabalho com até 255 caracteres.");
     if (texto(form.cidadevaga, 100).trim().length < 2) por("cidadevaga", "Informe a cidade da vaga.");
-    if (!UFS.includes(form.ufvaga.toUpperCase())) por("ufvaga", "Informe a UF da vaga com 2 letras.");
+    if (!UFS.includes(form.ufvaga.toUpperCase())) por("ufvaga", mensagemUf(form.ufvaga));
     if (texto(form.atividades, 2000).trim().length < 10) por("atividades", "Descreva as atividades em pelo menos 10 caracteres.");
   }
   if (etapa === 3) {
@@ -221,15 +257,17 @@ function prontidao(form: Formulario, etapa: number) {
 }
 
 export function CadastroPage() {
-  const [form, setForm] = useState<Formulario>(VAZIO);
-  const [etapa, setEtapa] = useState(1);
+  const [rascunho] = useState(lerRascunho);
+  const [restaurado, setRestaurado] = useState(Boolean(rascunho));
+  const [form, setForm] = useState<Formulario>(rascunho?.form ?? VAZIO);
+  const [etapa, setEtapa] = useState(rascunho?.etapa ?? 1);
   const [saindo, setSaindo] = useState(false);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [aviso, setAviso] = useState("");
-  const [existe, setExiste] = useState(false);
+  const [existe, setExiste] = useState(rascunho?.existe ?? false);
   const [consultando, setConsultando] = useState(false);
-  const [modoEmpresa, setModoEmpresa] = useState<ModoEmpresa>("pendente");
-  const [faltando, setFaltando] = useState<string[]>([]);
+  const [modoEmpresa, setModoEmpresa] = useState<ModoEmpresa>(rascunho?.modoEmpresa ?? "pendente");
+  const [faltando, setFaltando] = useState<string[]>(rascunho?.faltando ?? []);
   const cnpjAtual = useRef("");
   const [buscandoCep, setBuscandoCep] = useState(false);
   const [avisoCep, setAvisoCep] = useState("");
@@ -239,13 +277,46 @@ export function CadastroPage() {
   const [enviando, setEnviando] = useState(false);
   const [termos, setTermos] = useState<Termos | null>(null);
   const [modal, setModal] = useState(false);
-  const [mesmoEndereco, setMesmoEndereco] = useState(false);
+  const [mesmoEndereco, setMesmoEndereco] = useState(rascunho?.mesmoEndereco ?? false);
   const [conclusao, setConclusao] = useState<Conclusao | null>(null);
   const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
     void api<Termos>("/api/v1/publico/cadastro/termos").then((resposta) => setTermos(resposta.data)).catch(() => setAviso("Não foi possível carregar os termos. Recarregue a página."));
   }, []);
+
+  // Guarda o rascunho meio segundo depois da última mudança (não a cada tecla). Depois de concluir, não guarda mais.
+  useEffect(() => {
+    if (etapa === 4) return;
+    const tempo = window.setTimeout(() => {
+      try {
+        const { termos: _t, poderes: _p, website: _w, ...resto } = form;
+        const guardado = { ...VAZIO, ...resto };
+        // Nada preenchido ainda (ou acabou de clicar em "Começar do zero"): não há o que recuperar.
+        if (etapa === 1 && JSON.stringify(guardado) === JSON.stringify(VAZIO)) {
+          window.localStorage.removeItem(CHAVE_RASCUNHO);
+          return;
+        }
+        const rascunho: Rascunho = { v: 1, salvoEm: Date.now(), form: guardado, etapa, modoEmpresa, faltando, mesmoEndereco, existe };
+        window.localStorage.setItem(CHAVE_RASCUNHO, JSON.stringify(rascunho));
+      } catch { /* modo privado ou armazenamento cheio: o cadastro segue sem rascunho */ }
+    }, 500);
+    return () => window.clearTimeout(tempo);
+  }, [form, etapa, modoEmpresa, faltando, mesmoEndereco, existe]);
+
+  function comecarDoZero() {
+    apagarRascunho();
+    setForm(VAZIO);
+    setEtapa(1);
+    setExiste(false);
+    setModoEmpresa("pendente");
+    setFaltando([]);
+    setMesmoEndereco(false);
+    setErros({});
+    setAviso("");
+    setRestaurado(false);
+    cnpjAtual.current = "";
+  }
 
   useEffect(() => {
     if (!modal) return;
@@ -479,6 +550,7 @@ export function CadastroPage() {
           aceite: { versao: termos.versao, termos: form.termos, poderes: form.poderes },
         }),
       });
+      apagarRascunho();
       setConclusao(resposta.data);
       ir(4);
     } catch (error) {
@@ -563,6 +635,12 @@ export function CadastroPage() {
           </div>
 
           <form className={`mt-4 rounded-[24px] border border-line bg-surface p-5 shadow-card sm:p-6 ${saindo ? "cadastro-stage-out" : "cadastro-stage-in"}`} onSubmit={continuar} noValidate>
+            {restaurado && etapa < 4 ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[16px] bg-orange-50 px-3 py-2 text-sm text-ink" role="status">
+                <span>Recuperamos o que você já tinha preenchido.</span>
+                <button type="button" className="font-bold text-link underline" onClick={comecarDoZero}>Começar do zero</button>
+              </div>
+            ) : null}
             <input className="absolute -left-[9999px] h-0 w-0" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={form.website} onChange={(event) => definir("website", event.target.value)} />
             {etapa === 1 ? (
               <section>
@@ -653,7 +731,7 @@ export function CadastroPage() {
                 <Cabeca titulo="Tudo certo. Falta só conferir." texto="Revise a empresa, a vaga e as condições antes de concluir." />
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <Resumo titulo="Sua empresa" linhas={[["Empresa", form.fantasia || form.razao], ["CNPJ", form.cnpj], ["Responsável", form.nome], ["E-mail de acesso", form.email]]} />
-                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Posições", form.quantidade], ["Jornada", resumoDosDias(form.escala)], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
+                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Quantidade", form.quantidade], ["Jornada", resumoDosDias(form.escala)], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
                 </div>
                 <div className="mt-4 rounded-[20px] bg-orange-50 p-4 text-sm">
                   <h3 className="font-bold">{condicoes?.titulo ?? "Condições comerciais"}</h3>
@@ -662,8 +740,11 @@ export function CadastroPage() {
                   </ul>
                   <p className="mt-2 text-muted">{termos?.aviso}</p>
                 </div>
-                <button type="button" className="mt-3 text-sm font-bold text-link underline" onClick={() => setModal(true)}>Ler o termo completo</button>
-                <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.termos} onChange={(event) => definir("termos", event.target.checked)} /> <span>Li e aceito os termos e as condições comerciais desta modalidade.</span></label>
+                <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <button type="button" className="font-bold text-link underline" onClick={() => setModal(true)}>Ler os Termos & Condições</button>
+                  <a className="font-bold text-link underline" href={POLITICA_DE_PRIVACIDADE} target="_blank" rel="noreferrer">Ler a Política de Privacidade</a>
+                </p>
+                <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.termos} onChange={(event) => definir("termos", event.target.checked)} /> <span>Li e aceito os Termos & Condições Gerais de Uso, com o Anexo I, e as condições comerciais desta modalidade.</span></label>
                 {erros.termos ? <p className="mt-1 text-sm text-danger">{erros.termos}</p> : null}
                 <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={form.poderes} onChange={(event) => definir("poderes", event.target.checked)} /> <span>Confirmo que posso representar a empresa neste cadastro.</span></label>
                 {erros.poderes ? <p className="mt-1 text-sm text-danger">{erros.poderes}</p> : null}
@@ -722,18 +803,36 @@ export function CadastroPage() {
       </main>
       {modal ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-[var(--overlay)] p-4" onClick={(event) => { if (event.target === event.currentTarget) setModal(false); }}>
-          <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-[24px] border border-line bg-surface p-6 shadow-pop" role="dialog" aria-modal="true" aria-labelledby="titulo-termo">
+          <div className="max-h-[85vh] w-full max-w-2xl overflow-auto rounded-[24px] border border-line bg-surface p-6 shadow-pop" role="dialog" aria-modal="true" aria-labelledby="titulo-termo">
             <h2 id="titulo-termo" className="text-lg font-bold">{termos?.titulo ?? "Termos"}</h2>
-            <p className="mt-2 rounded-[16px] bg-warning-bg p-3 text-sm">{termos?.aviso}</p>
-            <div className="mt-4 grid gap-3 text-sm">
-              {(termos?.clausulas ?? []).map((clausula) => (
-                <section key={clausula.titulo}><h3 className="font-bold">{clausula.titulo}</h3><p className="text-ink">{clausula.texto}</p></section>
-              ))}
-            </div>
+            <p className="mt-1 text-xs text-subtle">Versão {termos?.versao}</p>
+            <p className="mt-3 rounded-[16px] bg-warning-bg p-3 text-sm">{termos?.aviso}</p>
+            <TextoDosTermos secoes={termos?.secoes ?? []} />
             <button type="button" className={botao("primary", "botao mt-5")} onClick={() => setModal(false)}>Fechar</button>
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Texto completo dos Termos e do Anexo I, por seção (o título do Anexo aparece antes da primeira seção dele). */
+function TextoDosTermos({ secoes }: { secoes: SecaoTermo[] }) {
+  return (
+    <div className="mt-4 grid gap-4 text-sm leading-relaxed">
+      {secoes.map((secao, i) => (
+        <section key={`${secao.grupo ?? ""}${secao.titulo}${i}`}>
+          {secao.grupo && secao.grupo !== secoes[i - 1]?.grupo ? <h3 className="mb-3 mt-4 border-t border-line pt-4 text-base font-bold text-ink">{secao.grupo}</h3> : null}
+          {secao.titulo ? <h4 className="font-bold text-ink">{secao.titulo}</h4> : null}
+          <div className="mt-1 grid gap-1.5 text-ink">
+            {secao.blocos.map((bloco, j) => (
+              <p key={j} className={bloco.item ? "pl-4 -indent-3" : undefined}>
+                {bloco.item && !/^[a-z]\) /.test(bloco.texto) ? "• " : null}{bloco.antes}{bloco.rotulo ? <b>{bloco.rotulo} </b> : null}{bloco.texto}
+              </p>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

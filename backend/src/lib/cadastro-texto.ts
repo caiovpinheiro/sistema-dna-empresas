@@ -1,23 +1,17 @@
-export const TERMO_VERSAO = "2026-11-09";
+import { SECOES_TERMOS } from "./termos-texto.js";
+
+export const TERMO_VERSAO = "2026-12-07";
 
 const UFS = new Set(["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"]);
 
 export type Modalidade = "clt" | "estagio";
 
-export type Clausula = { titulo: string; texto: string };
 
 export const TERMOS = {
   versao: TERMO_VERSAO,
-  titulo: "Termos gerais de prestação de serviços",
+  titulo: "Termos & Condições Gerais de Uso da Plataforma DNA Work",
   aviso: "O cadastro não gera cobrança. Taxas de recrutamento e de estágio, quando existirem, são definidas pela DNA Work e apresentadas antes de qualquer faturamento.",
-  clausulas: [
-    { titulo: "1. Objeto e modalidades", texto: "A DNA Work presta recrutamento, triagem, seleção e encaminhamento de candidatos para vagas CLT e de estágio informadas pela empresa." },
-    { titulo: "2. Cobranças", texto: "Não há taxa de adesão para abrir a vaga neste cadastro. Nenhum boleto é emitido agora. A taxa de recrutamento da contratação CLT e, no estágio, a taxa de recrutamento e a taxa administrativa são as registradas pela DNA Work, nunca um valor digitado neste formulário." },
-    { titulo: "3. Responsabilidades", texto: "A empresa declara que as condições da vaga são verdadeiras e que cumprirá a legislação trabalhista ou de estágio aplicável." },
-    { titulo: "4. Dados e confidencialidade", texto: "Os dados pessoais informados são tratados para criar o acesso ao portal, a empresa e a vaga, conforme a legislação brasileira." },
-    { titulo: "5. Estágio", texto: "O aceite eletrônico não substitui o Termo de Compromisso de Estágio firmado entre empresa, estudante e instituição de ensino." },
-    { titulo: "6. Registro", texto: "O aceite guarda a versão do termo, a data e a hora, o IP, o responsável e as condições da modalidade escolhida, e gera um comprovante." },
-  ] satisfies Clausula[],
+  secoes: SECOES_TERMOS,
   modalidades: {
     clt: {
       titulo: "Condições comerciais — contratação CLT",
@@ -221,7 +215,7 @@ export function validarCadastro(body: unknown): { dados: CadastroValido | null; 
   const ufBruta = textoBruto(empresa.uf);
   if (ufBruta.length > 2) erros["empresa.uf"] = "A UF aceita 2 letras.";
   const uf = ufBruta.slice(0, 2).toUpperCase();
-  if (!erros["empresa.uf"] && !UFS.has(uf)) erros["empresa.uf"] = "Informe a UF com 2 letras.";
+  if (!erros["empresa.uf"] && !UFS.has(uf)) erros["empresa.uf"] = "Informe a sigla de um estado, como SP.";
 
   const modalidade = textoBruto(vaga.modalidade).toLowerCase();
   if (modalidade.length > 10 || (modalidade !== "clt" && modalidade !== "estagio")) erros["vaga.modalidade"] = "Escolha CLT ou estágio.";
@@ -252,7 +246,7 @@ export function validarCadastro(body: unknown): { dados: CadastroValido | null; 
   const ufVagaBruta = textoBruto(vaga.uf);
   if (ufVagaBruta.length > 2) erros["vaga.uf"] = "A UF da vaga aceita 2 letras.";
   const ufVaga = ufVagaBruta.slice(0, 2).toUpperCase();
-  if (!erros["vaga.uf"] && !UFS.has(ufVaga)) erros["vaga.uf"] = "Informe a UF da vaga com 2 letras.";
+  if (!erros["vaga.uf"] && !UFS.has(ufVaga)) erros["vaga.uf"] = "Informe a sigla do estado da vaga, como SP.";
 
   const atividades = limitar(vaga.atividades, 2000, "vaga.atividades", "As atividades");
   if (!erros["vaga.atividades"] && atividades.length < 10) erros["vaga.atividades"] = "Descreva as atividades em pelo menos 10 caracteres.";
