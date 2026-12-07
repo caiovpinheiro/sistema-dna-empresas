@@ -481,7 +481,7 @@ function duracaoPorExtenso(hhmm: string) {
 
 /**
  * O mesmo texto que o servidor grava na vaga. Todos os dias iguais: "Segunda a sexta, horário a combinar (7h12 por dia
- * + 1h de almoço)". Dias diferentes: "Horário a combinar: segunda, 9h + 1h de almoço; terça a quinta, 7h12 + 1h de almoço".
+ * + 1h de almoço)". Dias diferentes: "Horário a combinar: seg 9h + 1h almoço · ter a qui 7h12 + 1h almoço".
  */
 export function resumoACombinar(dias: Record<Dia, DiaForm>, combinar: ACombinar) {
   const nomes = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
@@ -504,7 +504,9 @@ export function resumoACombinar(dias: Record<Dia, DiaForm>, combinar: ACombinar)
     const nomeDias = partes.length > 1 ? `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}` : partes[0];
     texto = `${nomeDias}, horário a combinar (${duracaoPorExtenso(grupos[0].dia.horas)} por dia${pausa(grupos[0].dia.intervalo)})`;
   } else {
-    texto = `Horário a combinar: ${grupos.map((grupo) => `${nomeDoGrupo(grupo.inicio, grupo.fim)}, ${duracaoPorExtenso(grupo.dia.horas)}${pausa(grupo.dia.intervalo)}`).join("; ")}`;
+    const curto = (inicio: number, fim: number) => { const n = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]; return inicio === fim ? n[inicio] : `${n[inicio]} ${fim - inicio === 1 ? "e" : "a"} ${n[fim]}`; };
+    const pausaCurta = (intervalo: string) => DURACAO.test(intervalo) && intervalo !== "00:00" ? ` + ${duracaoPorExtenso(intervalo)} almoço` : " sem intervalo";
+    texto = `Horário a combinar: ${grupos.map((grupo) => `${curto(grupo.inicio, grupo.fim)} ${duracaoPorExtenso(grupo.dia.horas)}${pausaCurta(grupo.dia.intervalo)}`).join(" · ")}`;
   }
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
