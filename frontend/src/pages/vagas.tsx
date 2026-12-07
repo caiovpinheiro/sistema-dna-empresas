@@ -7,7 +7,7 @@ import { dataBr, dinheiro, haQuantoTempo } from "../lib/formato";
 import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
 import { CampoBusca, type VagaLinha } from "./consultas";
 import { combina } from "../lib/busca";
-import { EditorDias, corpoDosDias, estadoInicial, regrasDaLei, resumoDosDias, useJornadas, type Dia, type DiaForm } from "./jornadas";
+import { EditorACombinar, EditorDias, EscolhaDoHorario, aCombinarInicial, corpoACombinar, corpoDosDias, diasACombinar, erroACombinar, estadoInicial, regrasDaLei, resumoACombinar, resumoDosDias, useJornadas, type ACombinar, type Dia, type DiaForm } from "./jornadas";
 
 type Situacao = "aberta" | "pausada" | "contratada" | "fechada" | "todas";
 export type TipoVaga = "1" | "2";
@@ -154,13 +154,15 @@ type Valores = {
   cargo: string; quantidade: string; salario: string;
   /** Dias e horários da vaga, no mesmo formato da tela Jornadas; `modelo` é a jornada cadastrada usada como ponto de partida. */
   escala: Record<Dia, DiaForm>; modelo: string;
+  /** Horário a combinar: só os dias (de `escala`), as horas por dia e o intervalo. */
+  combinar: ACombinar;
   sexo: "I" | "F" | "M"; idade: string; idadeAte: string;
   aceitaMedio: "" | "sim" | "nao"; atividades: string; requisitos: string; beneficios: string;
 };
 
 function vazio(tipo: TipoVaga): Valores {
   return {
-    cargo: "", quantidade: "1", salario: "", escala: estadoInicial(tipo), modelo: "", sexo: "I", idade: tipo === "1" ? "16" : "18", idadeAte: "",
+    cargo: "", quantidade: "1", salario: "", escala: estadoInicial(tipo), modelo: "", combinar: aCombinarInicial(tipo), sexo: "I", idade: tipo === "1" ? "16" : "18", idadeAte: "",
     aceitaMedio: "", atividades: "", requisitos: "", beneficios: "",
   };
 }
@@ -175,7 +177,10 @@ function conferir(tipo: TipoVaga, v: Valores) {
   if (!/^\s*(R\$)?\s*\d[\d.]*(,\d{1,2})?\s*$/.test(v.salario)) erros.salario = "Informe o valor só com números, como 1.500,00.";
   const dias = Object.values(v.escala);
   const lei = regrasDaLei(tipo, v.escala);
-  if (!dias.some((dia) => dia.trabalha)) erros.escala = "Marque pelo menos um dia de trabalho.";
+  if (v.combinar.ativo) {
+    const erro = erroACombinar(tipo, v.escala, v.combinar);
+    if (erro) erros.escala = erro;
+  } else if (!dias.some((dia) => dia.trabalha)) erros.escala = "Marque pelo menos um dia de trabalho.";
   else if (dias.some((dia) => dia.trabalha && (!hora.test(dia.entrada) || !hora.test(dia.saida)))) erros.escala = "Informe a entrada e a saída de cada dia de trabalho.";
   else if (lei.erros.length) erros.escala = lei.erros[0];
   const idade = Number(v.idade);
@@ -207,11 +212,11 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
   const trocarTipo = (novo: TipoVaga) => {
     if (novo === tipo) return;
     setTipo(novo);
-    setValores((atual) => ({ ...atual, escala: estadoInicial(novo), modelo: "", idade: atual.idade === (tipo === "1" ? "16" : "18") ? (novo === "1" ? "16" : "18") : atual.idade, aceitaMedio: "" }));
+    setValores((atual) => ({ ...atual, escala: estadoInicial(novo), modelo: "", combinar: { ...aCombinarInicial(novo), ativo: atual.combinar.ativo }, idade: atual.idade === (tipo === "1" ? "16" : "18") ? (novo === "1" ? "16" : "18") : atual.idade, aceitaMedio: "" }));
     setCampos({});
   };
   const salvar = useMutation({
-    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...valores, escala: undefined, modelo: undefined, ...corpoDosDias(valores.escala) }) }),
+    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...valores, escala: undefined, modelo: undefined, combinar: undefined, ...(valores.combinar.ativo ? corpoACombinar(valores.escala, valores.combinar) : corpoDosDias(valores.escala)) }) }),
     onSuccess: async (resposta) => {
       await client.invalidateQueries();
       setCriada({ id: resposta.data.id, cargo: valores.cargo.trim(), codigo: resposta.data.codigo });
@@ -223,8 +228,8 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
     },
   });
   const quantidade = Number(valores.quantidade);
-  const horario = resumoDosDias(valores.escala);
-  const semana = regrasDaLei(tipo, valores.escala).semana;
+  const horario = valores.combinar.ativo ? resumoACombinar(valores.escala, valores.combinar) : resumoDosDias(valores.escala);
+  const semana = regrasDaLei(tipo, valores.combinar.ativo ? diasACombinar(valores.escala, valores.combinar) : valores.escala).semana;
   const jornadas = useJornadas();
   const modelos = (jornadas.data?.data ?? []).filter((jornada) => jornada.modalidade === tipo && jornada.completa);
   const usarModelo = (id: string) => {
@@ -234,6 +239,10 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
   };
   const definirEscala = (valor: Record<Dia, DiaForm> | ((atual: Record<Dia, DiaForm>) => Record<Dia, DiaForm>)) => {
     setValores((atual) => ({ ...atual, escala: typeof valor === "function" ? valor(atual.escala) : valor }));
+    if (campos.escala) setCampos((atual) => ({ ...atual, escala: "" }));
+  };
+  const definirCombinar = (combinar: ACombinar) => {
+    setValores((atual) => ({ ...atual, combinar }));
     if (campos.escala) setCampos((atual) => ({ ...atual, escala: "" }));
   };
   const resumo: Array<[string, string]> = [
@@ -336,7 +345,11 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
             </div>
           </Bloco>
 
-          <Bloco numero={3} titulo="Jornada" texto="Os dias e o horário de cada dia. Dá para partir de uma jornada já cadastrada." feito={!conferir(tipo, valores).escala}>
+          <Bloco numero={3} titulo="Jornada" texto="Os dias e o horário de cada dia, ou só as horas por dia quando o horário é a combinar." feito={!conferir(tipo, valores).escala}>
+            <EscolhaDoHorario aCombinar={valores.combinar.ativo} mudar={(ativo) => definirCombinar({ ...valores.combinar, ativo })} />
+            {valores.combinar.ativo ? (
+              <EditorACombinar modalidade={tipo} dias={valores.escala} setDias={definirEscala} combinar={valores.combinar} setCombinar={definirCombinar} />
+            ) : <>
             {modelos.length ? (
               <Field label="Usar uma jornada cadastrada" dica="opcional">
                 <Select aria-label="Usar uma jornada cadastrada" value={valores.modelo} onChange={(event) => usarModelo(event.target.value)}>
@@ -346,6 +359,7 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
               </Field>
             ) : null}
             <EditorDias modalidade={tipo} dias={valores.escala} setDias={definirEscala} />
+            </>}
             {campos.escala ? <p className="text-sm text-danger" role="alert">{campos.escala}</p> : null}
           </Bloco>
 

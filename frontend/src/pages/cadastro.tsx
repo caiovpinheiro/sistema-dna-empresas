@@ -4,7 +4,7 @@ import { ApiError, api } from "../lib/api";
 import { botao } from "../components/ui";
 import { CheckSucesso, TextoDesfoque } from "../components/sucesso-animado";
 import { DnaWorkLogo } from "../components/dna-work-logo";
-import { EditorDias, corpoDosDias as corpoDaEscala, estadoInicial, regrasDaLei, resumoDosDias, type Dia, type DiaForm } from "./jornadas";
+import { EditorACombinar, EditorDias, EscolhaDoHorario, aCombinarInicial, aCombinarValido, corpoACombinar, corpoDosDias as corpoDaEscala, erroACombinar, estadoInicial, regrasDaLei, resumoACombinar, resumoDosDias, type ACombinar, type Dia, type DiaForm } from "./jornadas";
 
 type Modalidade = "clt" | "estagio";
 type BlocoTermo = { antes?: string; rotulo?: string; texto: string; item?: boolean };
@@ -65,6 +65,8 @@ type Formulario = {
   beneficios: string;
   /** Jornada e escala: os mesmos dias e horários da tela Jornadas do portal; vira a primeira jornada da empresa. */
   escala: Record<Dia, DiaForm>;
+  /** Horário a combinar: só os dias (de `escala`), as horas por dia e o intervalo; não vira jornada do ponto. */
+  combinar: ACombinar;
   endereco: string;
   cidadevaga: string;
   ufvaga: string;
@@ -77,7 +79,7 @@ type Formulario = {
 const VAZIO: Formulario = {
   cnpj: "", razao: "", fantasia: "", telefone: "", nome: "", cargo: "", email: "", telefoneResponsavel: "",
   cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "",
-  modalidade: "clt", vaga: "", quantidade: "1", salario: "", beneficios: "", escala: estadoInicial("2"), endereco: "",
+  modalidade: "clt", vaga: "", quantidade: "1", salario: "", beneficios: "", escala: estadoInicial("2"), combinar: aCombinarInicial("2"), endereco: "",
   cidadevaga: "", ufvaga: "", atividades: "", termos: false, poderes: false, website: "",
 };
 
@@ -113,7 +115,9 @@ function lerRascunho(): Rascunho | null {
       window.localStorage.removeItem(CHAVE_RASCUNHO);
       return null;
     }
-    return { ...rascunho, form: { ...VAZIO, ...rascunho.form, termos: false, poderes: false, website: "" }, etapa: Math.min(Math.max(rascunho.etapa, 1), 3) };
+    const form = { ...VAZIO, ...rascunho.form, termos: false, poderes: false, website: "" };
+    form.combinar = aCombinarValido(form.combinar, form.modalidade === "estagio" ? "1" : "2");
+    return { ...rascunho, form, etapa: Math.min(Math.max(rascunho.etapa, 1), 3) };
   } catch {
     return null;
   }
@@ -213,7 +217,9 @@ function errosDoFormulario(form: Formulario, etapa: number): Record<string, stri
     if (!/^\d{1,3}$/.test(form.quantidade) || Number(form.quantidade) < 1 || Number(form.quantidade) > 999) por("quantidade", "Informe a quantidade de 1 a 999.");
     if (!salarioValido(form.salario.trim())) por("salario", mensagemSalario(form.salario.trim()));
     const lei = regrasDaLei(form.modalidade === "estagio" ? "1" : "2", form.escala);
-    if (!Object.values(form.escala).some((dia) => dia.trabalha)) por("escala", "Marque pelo menos um dia de trabalho.");
+    const combinar = form.combinar.ativo ? erroACombinar(form.modalidade === "estagio" ? "1" : "2", form.escala, form.combinar) : "";
+    if (form.combinar.ativo) { if (combinar) por("escala", combinar); }
+    else if (!Object.values(form.escala).some((dia) => dia.trabalha)) por("escala", "Marque pelo menos um dia de trabalho.");
     else if (Object.values(form.escala).some((dia) => dia.trabalha && (!dia.entrada || !dia.saida))) por("escala", "Informe a entrada e a saída de cada dia de trabalho.");
     else if (lei.erros.length) por("escala", lei.erros[0]);
     if (texto(form.endereco, 255).trim().length < 3) por("endereco", "Informe o endereço de trabalho com até 255 caracteres.");
@@ -344,7 +350,19 @@ export function CadastroPage() {
     if (modalidade === form.modalidade) return;
     definir("modalidade", modalidade);
     definir("escala", estadoInicial(modalidade === "estagio" ? "1" : "2"));
+    definir("combinar", { ...aCombinarInicial(modalidade === "estagio" ? "1" : "2"), ativo: form.combinar.ativo });
   }
+
+  const definirCombinar = (combinar: ACombinar) => {
+    setForm((atual) => ({ ...atual, combinar }));
+    setErros((atual) => {
+      if (!atual.escala) return atual;
+      const proximo = { ...atual };
+      delete proximo.escala;
+      return proximo;
+    });
+  };
+  const resumoDaJornada = form.combinar.ativo ? resumoACombinar(form.escala, form.combinar) : resumoDosDias(form.escala);
 
   const definirEscala = (valor: SetStateAction<Record<Dia, DiaForm>>) => {
     setForm((atual) => ({ ...atual, escala: typeof valor === "function" ? valor(atual.escala) : valor }));
@@ -544,7 +562,7 @@ export function CadastroPage() {
           },
           vaga: {
             modalidade: form.modalidade, cargo: form.vaga, quantidade: Number(form.quantidade), salario: form.salario,
-            beneficios: form.beneficios, jornada: resumoDosDias(form.escala).slice(0, 255), escala: corpoDaEscala(form.escala), endereco: form.endereco, cidade: form.cidadevaga,
+            beneficios: form.beneficios, jornada: resumoDaJornada.slice(0, 255), escala: form.combinar.ativo ? corpoACombinar(form.escala, form.combinar) : corpoDaEscala(form.escala), endereco: form.endereco, cidade: form.cidadevaga,
             uf: form.ufvaga, atividades: form.atividades,
           },
           aceite: { versao: termos.versao, termos: form.termos, poderes: form.poderes },
@@ -595,7 +613,7 @@ export function CadastroPage() {
           <Link to="/login" className={botao("secondary", "botao", "sm")}>Entrar</Link>
         </div>
       </header>
-      <main className="cadastro-enter mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:py-12">
+      <main className="cadastro-enter mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_300px] lg:py-12">
         <div>
           <p className="inline-flex rounded-full border border-line bg-surface px-3 py-1 text-xs font-bold tracking-wide text-link">Recrutamento inteligente para sua empresa</p>
           <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
@@ -703,15 +721,18 @@ export function CadastroPage() {
                   <button type="button" className={segmento(form.modalidade === "clt")} onClick={() => trocarModalidade("clt")}><b>Contratação CLT</b><small className="block font-normal text-muted">Profissionais para sua equipe</small></button>
                   <button type="button" className={segmento(form.modalidade === "estagio")} onClick={() => trocarModalidade("estagio")}><b>Estágio</b><small className="block font-normal text-muted">Estudantes em formação</small></button>
                 </div>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
                   <Campo label="Nome do cargo" obrigatorio erro={erros.vaga}><Brilho><input className={entrada(erros.vaga)} maxLength={180} placeholder="Ex.: Operador de telemarketing" aria-label="Nome do cargo" value={form.vaga} onChange={(event) => definir("vaga", texto(event.target.value, 180))} /></Brilho></Campo>
                   <Campo label="Quantidade de posições" obrigatorio erro={erros.quantidade}><Brilho><input className={entrada(erros.quantidade)} inputMode="numeric" maxLength={3} aria-label="Quantidade de posições" value={form.quantidade} onChange={(event) => definir("quantidade", digitos(event.target.value, 3))} /></Brilho></Campo>
                   <Campo label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} obrigatorio erro={erros.salario}><Brilho><input className={entrada(erros.salario)} inputMode="decimal" maxLength={20} placeholder="Ex.: 1.850,00" aria-label={form.modalidade === "estagio" ? "Bolsa" : "Salário"} value={form.salario} onChange={(event) => definir("salario", event.target.value.replace(/[^\d.,]/g, "").slice(0, 20))} /></Brilho></Campo>
                   <Campo label="Benefícios" erro={erros.beneficios}><Brilho><input className={entrada()} maxLength={255} placeholder="Ex.: VT, VR e assistência médica" aria-label="Benefícios" value={form.beneficios} onChange={(event) => definir("beneficios", texto(event.target.value, 255))} /></Brilho></Campo>
-                  <div className="grid gap-2 sm:col-span-2">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:col-span-2">
                     <span className="text-sm font-semibold">Jornada e escala <span className="text-danger">*</span></span>
-                    <span className="text-xs text-muted">Os dias e o horário de trabalho da vaga. Esta jornada já fica salva no portal, pronta para usar nos colaboradores.</span>
-                    <EditorDias modalidade={form.modalidade === "estagio" ? "1" : "2"} dias={form.escala} setDias={definirEscala} />
+                    <span className="text-xs text-muted">{form.combinar.ativo ? "Os dias, as horas por dia e o almoço. O horário de entrada e saída fica para combinar." : "Os dias e o horário de trabalho da vaga. Esta jornada já fica salva no portal, pronta para usar nos colaboradores."}</span>
+                    <EscolhaDoHorario aCombinar={form.combinar.ativo} mudar={(ativo) => definirCombinar({ ...form.combinar, ativo })} />
+                    {form.combinar.ativo
+                      ? <EditorACombinar modalidade={form.modalidade === "estagio" ? "1" : "2"} dias={form.escala} setDias={definirEscala} combinar={form.combinar} setCombinar={definirCombinar} />
+                      : <EditorDias modalidade={form.modalidade === "estagio" ? "1" : "2"} dias={form.escala} setDias={definirEscala} />}
                     {erros.escala ? <span className="text-sm text-danger" role="alert">{erros.escala}</span> : null}
                   </div>
                   <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={mesmoEndereco} onChange={(event) => usarEnderecoEmpresa(event.target.checked)} /> Usar o endereço da empresa</label>
@@ -731,7 +752,7 @@ export function CadastroPage() {
                 <Cabeca titulo="Tudo certo. Falta só conferir." texto="Revise a empresa, a vaga e as condições antes de concluir." />
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <Resumo titulo="Sua empresa" linhas={[["Empresa", form.fantasia || form.razao], ["CNPJ", form.cnpj], ["Responsável", form.nome], ["E-mail de acesso", form.email]]} />
-                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Quantidade", form.quantidade], ["Jornada", resumoDosDias(form.escala)], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
+                  <Resumo titulo="Sua primeira vaga" linhas={[["Cargo", form.vaga], ["Modalidade", form.modalidade === "clt" ? "Contratação CLT" : "Estágio"], ["Quantidade", form.quantidade], ["Jornada", resumoDaJornada], ["Localidade", `${form.cidadevaga}/${form.ufvaga}`]]} />
                 </div>
                 <div className="mt-4 rounded-[20px] bg-orange-50 p-4 text-sm">
                   <h3 className="font-bold">{condicoes?.titulo ?? "Condições comerciais"}</h3>

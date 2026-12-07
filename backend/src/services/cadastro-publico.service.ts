@@ -13,7 +13,7 @@ import {
   validarCadastro,
   type Modalidade,
 } from "../lib/cadastro-texto.js";
-import { criarJornadaDaEmpresa, validarJornada } from "./portal-dados.service.js";
+import { criarJornadaDaEmpresa, horarioACombinar, textoACombinar, validarJornada } from "./portal-dados.service.js";
 import {
   SEDE_DNA,
   USA_ASAAS,
@@ -120,17 +120,23 @@ export class CadastroPublicoService {
     if (!dados) throw new AppError(422, "VALIDACAO", "Revise os campos destacados.", erros);
     // Jornada e escala da vaga: as mesmas regras (e a mesma lei) da tela Jornadas do portal. Fica salva como a primeira
     // jornada da empresa, pronta para usar nos colaboradores.
+    // Horário a combinar: as regras da lei valem sobre as horas por dia e o intervalo, o texto da vaga sai daqui e nenhuma
+    // jornada é criada (sem entrada e saída não há o que o ponto use; a empresa cadastra a jornada real na contratação).
+    let aCombinar: ReturnType<typeof horarioACombinar> = null;
     const escala = (() => {
       const vaga = (body && typeof body === "object" ? (body as { vaga?: { escala?: unknown } }).vaga : undefined) ?? {};
       const bruto = vaga.escala && typeof vaga.escala === "object" ? vaga.escala as Record<string, unknown> : {};
       const campos = Object.fromEntries(Object.entries(bruto).filter(([, valor]) => typeof valor === "string").map(([chave, valor]) => [chave, String(valor).slice(0, 10)]));
       try {
-        return validarJornada({ ...campos, nome: `Jornada da vaga ${dados.vaga.cargo}`.slice(0, 255), modalidade: dados.vaga.modalidade === "estagio" ? "1" : "2" });
+        aCombinar = horarioACombinar(campos);
+        return validarJornada({ ...campos, ...aCombinar?.dias, nome: `Jornada da vaga ${dados.vaga.cargo}`.slice(0, 255), modalidade: dados.vaga.modalidade === "estagio" ? "1" : "2" });
       } catch (erro) {
         if (erro instanceof AppError) throw new AppError(422, "VALIDACAO", erro.message, { "vaga.escala": erro.message });
         throw erro;
       }
     })();
+    const horario = aCombinar as ReturnType<typeof horarioACombinar>;
+    if (horario) dados.vaga.jornada = textoACombinar(horario.porDia);
     const cnpjDigitos = somenteDigitos(dados.empresa.cnpj);
     // CNPJ já em public.empresa ou em dna_work.empresa: a empresa já existe. O cadastro público não reaproveita a ficha,
     // porque daria a quem digita o CNPJ acesso aos colaboradores, holerites e faturas dessa empresa.
@@ -257,7 +263,7 @@ export class CadastroPublicoService {
         codigoVaga,
       ]);
       await client.query("insert into dna_work.codigo_vaga (codigo) values ($1)", [codigoVaga]);
-      await criarJornadaDaEmpresa(client, empresaId, escala);
+      if (!horario) await criarJornadaDaEmpresa(client, empresaId, escala);
       await client.query(`
         insert into dna_work.vaga_endereco (comparador, logradouro, numero, complemento, bairro, cidade, uf, cep, empresa)
         values ($1,$2,$3,$4,$5,$6,$7,$8,0)

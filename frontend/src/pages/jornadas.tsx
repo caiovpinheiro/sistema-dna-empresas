@@ -324,10 +324,10 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
   const comErro = (chave: string) => (campos[chave] ? "border-danger ring-2 ring-danger/30" : "");
   return (
     <>
-      <Card className="grid gap-3 p-0">
+      <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-5">
         <h3 className="text-sm font-bold text-ink">Dias e horários</h3>
-        <Button type="button" variant="ghost" onClick={copiarParaTodos} disabled={!primeiroDia}>
+        <Button type="button" variant="ghost" className="h-auto! min-h-9 max-w-full py-2 whitespace-normal! text-left" onClick={copiarParaTodos} disabled={!primeiroDia}>
           <CopyCheck size={16} /> Usar o horário do primeiro dia em todos
         </Button>
       </div>
@@ -336,7 +336,7 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
         {DIAS.map(([chave, rotulo]) => {
           const dia = dias[chave];
           return (
-            <li key={chave} className={cn("grid gap-3 px-4 py-4 @3xl:grid-cols-[8rem_minmax(0,1fr)] @3xl:items-start md:px-5", dia.trabalha ? "" : "bg-app")}>
+            <li key={chave} className={cn("grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-4 @3xl:grid-cols-[8rem_minmax(0,1fr)] @3xl:items-start md:px-5", dia.trabalha ? "" : "bg-app")}>
               <label className={cn("flex items-center gap-2.5 text-sm font-semibold text-ink", dia.trabalha ? "@3xl:mt-[30px] @3xl:h-11" : "")}>
                 <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.trabalha} onChange={(event) => mudar(chave, { trabalha: event.target.checked })} />
                 {rotulo}
@@ -344,7 +344,7 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
               </label>
               {dia.trabalha ? (
                 <div className="grid gap-3">
-                  <div className="grid grid-cols-2 items-end gap-3 @md:grid-cols-3">
+                  <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-end gap-3 @md:grid-cols-[repeat(3,minmax(0,1fr))]">
                     <Field label="Entrada"><Input type="time" aria-label={`Entrada de ${rotulo}`} className={comErro(`${chave}_entrada`)} value={dia.entrada} onChange={(event) => mudar(chave, { entrada: event.target.value })} /></Field>
                     <Field label="Saída"><Input type="time" aria-label={`Saída de ${rotulo}`} className={comErro(`${chave}_saida`)} value={dia.saida} onChange={(event) => mudar(chave, { saida: event.target.value })} /></Field>
                     <label className="col-span-2 flex h-11 items-center gap-2 text-sm text-ink @md:col-span-1">
@@ -353,7 +353,7 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
                     </label>
                   </div>
                   {dia.pausa ? (
-                    <div className="grid grid-cols-2 items-end gap-3 @md:grid-cols-3">
+                    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-end gap-3 @md:grid-cols-[repeat(3,minmax(0,1fr))]">
                       <div className="col-span-2 @md:col-span-1">
                         <Field label="Horário da refeição">
                           <Select aria-label={`Horário da refeição de ${rotulo}`} value={dia.refeicaoLivre ? "livre" : "fixo"} onChange={(event) => mudar(chave, { refeicaoLivre: event.target.value === "livre" })}>
@@ -379,6 +379,15 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
         })}
       </ul>
     </Card>
+    <AvisosDaLei modalidade={modalidade} lei={lei} />
+    </>
+  );
+}
+
+/** Total da semana e o que a lei não permite (erro) ou só permite com acordo ou convenção (aviso). */
+function AvisosDaLei({ modalidade, lei }: { modalidade: string; lei: ReturnType<typeof regrasDaLei> }) {
+  return (
+    <>
     {modalidade && lei.semana ? (
       <p className="text-sm text-muted">
         Total na semana: <strong className="tabular-nums text-ink">{horas(lei.semana)}</strong>
@@ -398,5 +407,183 @@ export function EditorDias({ modalidade, dias, setDias, campos = {} }: {
       </div>
     ) : null}
     </>
+  );
+}
+
+/**
+ * Vaga com horário a combinar: a empresa diz os dias (o `trabalha` de cada dia) e, em cada um, as horas de trabalho e o
+ * intervalo de almoço (HH:MM). Não vira jornada do ponto: na contratação a empresa cadastra o horário real em Jornadas.
+ */
+export type HorasDoDia = { horas: string; intervalo: string };
+export type ACombinar = { ativo: boolean; dias: Record<Dia, HorasDoDia> };
+
+/** CLT: 8h com 1h de almoço; estágio: 6h corridas. */
+export function aCombinarInicial(modalidade: string): ACombinar {
+  const padrao: HorasDoDia = modalidade === "1" ? { horas: "06:00", intervalo: "00:00" } : { horas: "08:00", intervalo: "01:00" };
+  return { ativo: false, dias: Object.fromEntries(DIAS.map(([chave]) => [chave, { ...padrao }])) as Record<Dia, HorasDoDia> };
+}
+
+/** Rascunho antigo (ou corrompido) sem as horas de cada dia volta ao padrão da modalidade. */
+export function aCombinarValido(valor: unknown, modalidade: string): ACombinar {
+  const v = valor as Partial<ACombinar> | null;
+  if (!v || typeof v !== "object" || !v.dias || DIAS.some(([chave]) => typeof v.dias?.[chave]?.horas !== "string")) {
+    return { ...aCombinarInicial(modalidade), ativo: Boolean(v?.ativo) };
+  }
+  return { ativo: Boolean(v.ativo), dias: v.dias };
+}
+
+const DURACAO = /^\d{2}:[0-5]\d$/;
+
+/**
+ * Dias com um horário montado (entrada às 08:00, almoço livre) só para as regras da lei rodarem sobre as horas e o
+ * intervalo de cada dia, como o servidor faz. Esses horários não são gravados.
+ */
+export function diasACombinar(dias: Record<Dia, DiaForm>, combinar: ACombinar): Record<Dia, DiaForm> {
+  return Object.fromEntries(DIAS.map(([chave]) => {
+    const { horas, intervalo } = combinar.dias[chave];
+    const trabalho = DURACAO.test(horas) ? minutos(horas) : 0;
+    const pausa = DURACAO.test(intervalo) ? minutos(intervalo) : 0;
+    const fim = (8 * 60 + trabalho + pausa) % 1440;
+    const saida = `${String(Math.floor(fim / 60)).padStart(2, "0")}:${String(fim % 60).padStart(2, "0")}`;
+    return [chave, { ...dias[chave], entrada: "08:00", saida, pausa: pausa > 0, refeicaoLivre: pausa > 0, duracaoRefeicao: intervalo, saidaRefeicao: "", retornoRefeicao: "" }];
+  })) as Record<Dia, DiaForm>;
+}
+
+/** Erro do horário a combinar (o mesmo que o servidor devolve), ou "" quando está certo. */
+export function erroACombinar(modalidade: string, dias: Record<Dia, DiaForm>, combinar: ACombinar) {
+  if (!Object.values(dias).some((dia) => dia.trabalha)) return "Marque pelo menos um dia de trabalho.";
+  for (const [chave, rotulo] of DIAS) {
+    if (!dias[chave].trabalha) continue;
+    const { horas, intervalo } = combinar.dias[chave];
+    if (!DURACAO.test(horas) || minutos(horas) < 60 || minutos(horas) > 720) return `${rotulo}: informe as horas de trabalho, como 07:12.`;
+    if (!DURACAO.test(intervalo)) return `${rotulo}: informe o intervalo de almoço, como 01:00 (00:00 se não tiver).`;
+    if (minutos(intervalo) > 0 && minutos(intervalo) < 15) return `${rotulo}: o intervalo precisa ter pelo menos 15 minutos (ou 00:00 se não tiver).`;
+  }
+  return regrasDaLei(modalidade, diasACombinar(dias, combinar)).erros[0] ?? "";
+}
+
+/** Campos que o servidor recebe para a vaga a combinar. */
+export function corpoACombinar(dias: Record<Dia, DiaForm>, combinar: ACombinar) {
+  const corpo: Record<string, string> = { ...corpoDosDias(diasACombinar(dias, combinar)), aCombinar: "1" };
+  for (const [chave] of DIAS) {
+    corpo[`${chave}_horas`] = combinar.dias[chave].horas;
+    corpo[`${chave}_intervalo`] = combinar.dias[chave].intervalo;
+  }
+  return corpo;
+}
+
+/** "07:12" vira "7h12", "08:00" vira "8h" e "00:15" vira "15 min". */
+function duracaoPorExtenso(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (!h) return `${m} min`;
+  return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
+}
+
+/**
+ * O mesmo texto que o servidor grava na vaga. Todos os dias iguais: "Segunda a sexta, horário a combinar (7h12 por dia
+ * + 1h de almoço)". Dias diferentes: "Horário a combinar: segunda, 9h + 1h de almoço; terça a quinta, 7h12 + 1h de almoço".
+ */
+export function resumoACombinar(dias: Record<Dia, DiaForm>, combinar: ACombinar) {
+  const nomes = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+  const nomeDoGrupo = (inicio: number, fim: number) => inicio === fim ? nomes[inicio] : `${nomes[inicio]} ${fim - inicio === 1 ? "e" : "a"} ${nomes[fim]}`;
+  const pausa = (intervalo: string) => DURACAO.test(intervalo) && intervalo !== "00:00" ? ` + ${duracaoPorExtenso(intervalo)} de almoço` : ", sem intervalo";
+  const porDia = DIAS.map(([chave]) => (dias[chave].trabalha && DURACAO.test(combinar.dias[chave].horas) ? combinar.dias[chave] : null));
+  const chave = (dia: HorasDoDia) => `${dia.horas}|${dia.intervalo}`;
+  const iguais = new Set(porDia.filter((dia): dia is HorasDoDia => Boolean(dia)).map(chave)).size <= 1;
+  const grupos: Array<{ inicio: number; fim: number; dia: HorasDoDia }> = [];
+  porDia.forEach((dia, indice) => {
+    if (!dia) return;
+    const anterior = grupos[grupos.length - 1];
+    if (anterior && anterior.fim === indice - 1 && (iguais || chave(anterior.dia) === chave(dia))) anterior.fim = indice;
+    else grupos.push({ inicio: indice, fim: indice, dia });
+  });
+  if (!grupos.length) return "";
+  let texto: string;
+  if (iguais) {
+    const partes = grupos.map((grupo) => nomeDoGrupo(grupo.inicio, grupo.fim));
+    const nomeDias = partes.length > 1 ? `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}` : partes[0];
+    texto = `${nomeDias}, horário a combinar (${duracaoPorExtenso(grupos[0].dia.horas)} por dia${pausa(grupos[0].dia.intervalo)})`;
+  } else {
+    texto = `Horário a combinar: ${grupos.map((grupo) => `${nomeDoGrupo(grupo.inicio, grupo.fim)}, ${duracaoPorExtenso(grupo.dia.horas)}${pausa(grupo.dia.intervalo)}`).join("; ")}`;
+  }
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+/** Dias de trabalho e, em cada um, as horas e o intervalo da vaga a combinar, com o total da semana e as regras da lei. */
+export function EditorACombinar({ modalidade, dias, setDias, combinar, setCombinar }: {
+  modalidade: string; dias: Record<Dia, DiaForm>; setDias: Dispatch<SetStateAction<Record<Dia, DiaForm>>>;
+  combinar: ACombinar; setCombinar: (valor: ACombinar) => void;
+}) {
+  const lei = regrasDaLei(modalidade, diasACombinar(dias, combinar));
+  const mudar = (chave: Dia, parte: Partial<HorasDoDia>) => setCombinar({ ...combinar, dias: { ...combinar.dias, [chave]: { ...combinar.dias[chave], ...parte } } });
+  const primeiroDia = DIAS.find(([chave]) => dias[chave].trabalha)?.[0];
+  const copiarParaTodos = () => {
+    if (!primeiroDia) return;
+    const modelo = combinar.dias[primeiroDia];
+    setCombinar({ ...combinar, dias: Object.fromEntries(DIAS.map(([chave]) => [chave, dias[chave].trabalha ? { ...modelo } : combinar.dias[chave]])) as Record<Dia, HorasDoDia> });
+  };
+  return (
+    <>
+      <Card className="grid grid-cols-[minmax(0,1fr)] gap-3 p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 md:px-5">
+          <h3 className="text-sm font-bold text-ink">Dias e horas de trabalho</h3>
+          <Button type="button" variant="ghost" className="h-auto! min-h-9 max-w-full py-2 whitespace-normal! text-left" onClick={copiarParaTodos} disabled={!primeiroDia}>
+            <CopyCheck size={16} /> Usar as horas do primeiro dia em todos
+          </Button>
+        </div>
+        <ul className="@container divide-y divide-line">
+          {DIAS.map(([chave, rotulo]) => {
+            const dia = dias[chave];
+            const horas = combinar.dias[chave];
+            return (
+              <li key={chave} className={cn("grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-4 @2xl:grid-cols-[8rem_minmax(0,1fr)] @2xl:items-end md:px-5", dia.trabalha ? "" : "bg-app")}>
+                <label className={cn("flex items-center gap-2.5 text-sm font-semibold text-ink", dia.trabalha ? "@2xl:h-11" : "")}>
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={dia.trabalha} onChange={(event) => setDias((atual) => ({ ...atual, [chave]: { ...atual[chave], trabalha: event.target.checked } }))} />
+                  {rotulo}
+                  {dia.trabalha ? null : <span className="ml-auto text-sm font-normal text-muted">Folga</span>}
+                </label>
+                {dia.trabalha ? (
+                  <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3">
+                    <Field label="Horas de trabalho" dica="sem o almoço">
+                      <Input type="time" required aria-label={`Horas de trabalho de ${rotulo}`} value={horas.horas} onChange={(event) => mudar(chave, { horas: event.target.value })} />
+                    </Field>
+                    <Field label="Intervalo de almoço" dica="00:00 se não tiver">
+                      <Input type="time" aria-label={`Intervalo de almoço de ${rotulo}`} value={horas.intervalo} onChange={(event) => mudar(chave, { intervalo: event.target.value || "00:00" })} />
+                    </Field>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="px-4 pb-4 text-sm text-muted md:px-5">Os horários de entrada e saída ficam para combinar com a pessoa. Na contratação, cadastre a jornada real em Jornadas para usar no ponto.</p>
+      </Card>
+      <AvisosDaLei modalidade={modalidade} lei={lei} />
+    </>
+  );
+}
+
+/** Escolha entre o horário de cada dia e o horário a combinar (só na vaga). */
+export function EscolhaDoHorario({ aCombinar, mudar }: { aCombinar: boolean; mudar: (aCombinar: boolean) => void }) {
+  const opcoes = [
+    { valor: false, rotulo: "Horário definido", texto: "Entrada e saída de cada dia." },
+    { valor: true, rotulo: "Horário a combinar", texto: "Só os dias, as horas por dia e o almoço." },
+  ];
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Horário da vaga">
+      {opcoes.map((opcao) => {
+        const ativo = opcao.valor === aCombinar;
+        return (
+          <button key={opcao.rotulo} type="button" role="radio" aria-checked={ativo} onClick={() => mudar(opcao.valor)}
+            className={cn("flex items-center gap-3 rounded-[12px] border bg-surface px-3 py-2.5 text-left transition", ativo ? "border-primary ring-2 ring-primary/25" : "border-line hover:border-orange-300")}>
+            <span className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-full border-2", ativo ? "border-ink bg-ink" : "border-control")}>{ativo ? <span className="h-2 w-2 rounded-full bg-surface" /> : null}</span>
+            <span>
+              <span className="block text-sm font-semibold text-ink">{opcao.rotulo}</span>
+              <span className="block text-xs text-muted">{opcao.texto}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

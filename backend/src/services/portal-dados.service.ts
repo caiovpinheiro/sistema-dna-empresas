@@ -300,9 +300,13 @@ function validarVaga(body: Record<string, string>) {
   if (!salario) campos.salario = "Informe o valor só com números, como 1.500,00.";
   // Jornada: os mesmos dias e horários (e as mesmas regras da lei) da tela Jornadas do portal.
   let jornada: ReturnType<typeof validarJornada> | null = null;
+  // Horário a combinar: a empresa só diz as horas de trabalho e o intervalo de cada dia. As regras da lei rodam sobre
+  // dias montados com esses números (entrada fictícia às 08:00 e almoço livre), que não são gravados.
+  let aCombinar: ReturnType<typeof horarioACombinar> = null;
   // Os dias vêm como campos soltos (segunda, segunda_entrada…); validarJornada só lê esses.
   try {
-    jornada = validarJornada({ ...body, nome: "Jornada da vaga", modalidade: tipo === 1 ? "1" : "2" });
+    aCombinar = horarioACombinar(body);
+    jornada = validarJornada({ ...body, ...aCombinar?.dias, nome: "Jornada da vaga", modalidade: tipo === 1 ? "1" : "2" });
   } catch (erro) {
     if (!(erro instanceof AppError)) throw erro;
     campos.escala = erro.message;
@@ -329,10 +333,83 @@ function validarVaga(body: Record<string, string>) {
   // O interno só conhece as cargas 20/30 (estágio) e 40/44 (CLT): vai a menor que cobre a semana da vaga.
   const cargaHoraria = tipo === 1 ? (semana <= 20 * 60 ? "20" : "30") : (semana <= 40 * 60 ? "40" : "44");
   return {
-    tipo, cargo, quantidade, salario: salario!, cargaHoraria, entrada: trabalhados[0].entrada, saida: trabalhados[0].saida,
-    dias: jornada!.dias, textoHorario: resumoDosDiasDaVaga(jornada!.dias), sexo, idade, idadeAte, aceitaMedio,
-    atividades, requisitos, beneficios: texto("beneficios") || null,
+    tipo, cargo, quantidade, salario: salario!, cargaHoraria,
+    // A combinar: sem entrada e saída (o banco antigo marca "0", como dia de folga).
+    entrada: aCombinar ? "0" : trabalhados[0].entrada, saida: aCombinar ? "0" : trabalhados[0].saida, aCombinar,
+    dias: jornada!.dias,
+    textoHorario: aCombinar ? textoACombinar(aCombinar.porDia) : resumoDosDiasDaVaga(jornada!.dias),
+    sexo, idade, idadeAte, aceitaMedio, atividades, requisitos, beneficios: texto("beneficios") || null,
   };
+}
+
+function minutosDe(hhmm: string) {
+  return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+}
+
+/** Horas de trabalho e intervalo (HH:MM) de um dia da vaga a combinar; null é folga. */
+export type DiaACombinar = { horas: string; intervalo: string } | null;
+
+/**
+ * Vaga com horário a combinar (aCombinar = "1"; em cada dia de trabalho, <dia>_horas e <dia>_intervalo em HH:MM):
+ * devolve as horas de cada dia (`porDia`, de segunda a domingo) e os dias no formato que validarJornada entende
+ * (entrada fictícia às 08:00, saída depois das horas + intervalo, almoço livre), para as regras da lei rodarem; esses
+ * horários não são gravados. Sem aCombinar devolve null. Duração inválida: AppError 422.
+ */
+export function horarioACombinar(body: Record<string, string>) {
+  if (body.aCombinar !== "1") return null;
+  const duracao = /^\d{2}:[0-5]\d$/;
+  const dias: Record<string, string> = {};
+  const porDia: DiaACombinar[] = DIAS_SEMANA.map(({ chave, rotulo }) => {
+    if (body[chave] !== "1") return null;
+    const horas = String(body[`${chave}_horas`] ?? "");
+    const intervalo = String(body[`${chave}_intervalo`] ?? "");
+    if (!duracao.test(horas) || minutosDe(horas) < 60 || minutosDe(horas) > 720) throw new AppError(422, "VALIDACAO", `${rotulo}: informe as horas de trabalho, como 07:12.`);
+    if (!duracao.test(intervalo)) throw new AppError(422, "VALIDACAO", `${rotulo}: informe o intervalo de almoço, como 01:00 (00:00 se não tiver).`);
+    const minutosIntervalo = minutosDe(intervalo);
+    const fim = (8 * 60 + minutosDe(horas) + minutosIntervalo) % 1440;
+    Object.assign(dias, {
+      [`${chave}_entrada`]: "08:00", [`${chave}_saida`]: `${String(Math.floor(fim / 60)).padStart(2, "0")}:${String(fim % 60).padStart(2, "0")}`,
+      [`${chave}_pausa`]: minutosIntervalo ? "1" : "", [`${chave}_refeicao_livre`]: minutosIntervalo ? "1" : "", [`${chave}_duracao_refeicao`]: intervalo,
+    });
+    return { horas, intervalo };
+  });
+  return { porDia, dias };
+}
+
+/** "07:12" vira "7h12", "08:00" vira "8h" e "00:15" vira "15 min" (mesmo texto do interno). */
+function duracaoPorExtenso(hhmm: string) {
+  const [horas, minutos] = hhmm.split(":").map(Number);
+  if (!horas) return `${minutos} min`;
+  return minutos ? `${horas}h${String(minutos).padStart(2, "0")}` : `${horas}h`;
+}
+
+/**
+ * Mesmo texto do textoACombinar do interno. Todos os dias iguais: "Segunda a sexta, horário a combinar (7h12 por dia +
+ * 1h de almoço)". Dias diferentes: "Horário a combinar: segunda, 9h + 1h de almoço; terça a quinta, 7h12 + 1h de almoço".
+ */
+export function textoACombinar(dias: DiaACombinar[]) {
+  const nomes = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+  const nomeDoGrupo = (inicio: number, fim: number) => inicio === fim ? nomes[inicio] : `${nomes[inicio]} ${fim - inicio === 1 ? "e" : "a"} ${nomes[fim]}`;
+  const pausa = (intervalo: string) => intervalo && intervalo !== "00:00" ? ` + ${duracaoPorExtenso(intervalo)} de almoço` : ", sem intervalo";
+  const chave = (dia: DiaACombinar) => (dia ? `${dia.horas}|${dia.intervalo}` : "");
+  const iguais = new Set(dias.filter(Boolean).map(chave)).size <= 1;
+  const grupos: Array<{ inicio: number; fim: number; dia: NonNullable<DiaACombinar> }> = [];
+  dias.forEach((dia, indice) => {
+    if (!dia) return;
+    const anterior = grupos[grupos.length - 1];
+    if (anterior && anterior.fim === indice - 1 && (iguais || chave(anterior.dia) === chave(dia))) anterior.fim = indice;
+    else grupos.push({ inicio: indice, fim: indice, dia });
+  });
+  if (!grupos.length) return "";
+  let texto: string;
+  if (iguais) {
+    const partes = grupos.map((grupo) => nomeDoGrupo(grupo.inicio, grupo.fim));
+    const nomeDias = partes.length > 1 ? `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}` : partes[0];
+    texto = `${nomeDias}, horário a combinar (${duracaoPorExtenso(grupos[0].dia.horas)} por dia${pausa(grupos[0].dia.intervalo)})`;
+  } else {
+    texto = `Horário a combinar: ${grupos.map((grupo) => `${nomeDoGrupo(grupo.inicio, grupo.fim)}, ${duracaoPorExtenso(grupo.dia.horas)}${pausa(grupo.dia.intervalo)}`).join("; ")}`;
+  }
+  return (texto.charAt(0).toUpperCase() + texto.slice(1)).slice(0, 255);
 }
 
 /** Minutos trabalhados na semana, já sem o intervalo de refeição. */
@@ -1696,13 +1773,19 @@ export class PortalDadosService {
         carga_horaria: vaga.cargaHoraria,
         novo_cargo: { nome: vaga.cargo, descricao: vaga.atividades, requisitos: vaga.requisitos },
         salario: vaga.salario,
-        horario_entrada: vaga.entrada,
-        horario_saida: vaga.saida,
-        // Horário de cada dia e os dias de folga (o interno usa "sab" para sábado).
-        ...Object.fromEntries(vaga.dias.filter((dia) => dia.trabalha).flatMap((dia) => {
-          const nome = dia.chave === "sabado" ? "sab" : dia.chave;
-          return [[`${nome}_entrada`, dia.entrada], [`${nome}_saida`, dia.saida]];
-        })),
+        // A combinar: as horas e o intervalo de cada dia de trabalho (o interno usa "sab" para sábado).
+        ...(vaga.aCombinar ? { a_combinar: { dias: Object.fromEntries(DIAS_SEMANA.flatMap(({ chave }, i) => {
+          const dia = vaga.aCombinar!.porDia[i];
+          return dia ? [[chave === "sabado" ? "sab" : chave, { horas_dia: dia.horas, intervalo: dia.intervalo }]] : [];
+        })) } } : {
+          horario_entrada: vaga.entrada,
+          horario_saida: vaga.saida,
+          // Horário de cada dia (o interno usa "sab" para sábado).
+          ...Object.fromEntries(vaga.dias.filter((dia) => dia.trabalha).flatMap((dia) => {
+            const nome = dia.chave === "sabado" ? "sab" : dia.chave;
+            return [[`${nome}_entrada`, dia.entrada], [`${nome}_saida`, dia.saida]];
+          })),
+        }),
         folga: vaga.dias.filter((dia) => !dia.trabalha).map((dia) => (dia.chave === "sabado" ? "sab" : dia.chave)),
         sexo: vaga.sexo,
         idade: vaga.idade,
