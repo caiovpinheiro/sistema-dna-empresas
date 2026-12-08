@@ -2125,7 +2125,43 @@ export class PortalDadosService {
     const total = !relatorio.semRegistro && relatorio.inicioContrato
       ? (await this.montarRelatorioPonto(empresaId, idCandidato, relatorio.inicioContrato, dataSp(0))).periodo
       : null;
+    await this.preencherBanco(empresaId, idCandidato, relatorio);
     return { ...relatorio, total };
+  }
+
+  /**
+   * Coluna "Banco" do ponto (só de quem tem banco de horas): saldo acumulado no fim de cada dia, somando o saldo dos dias
+   * desde o início do contrato atual. Mesma conta do "Total", então o último dia bate com ele.
+   */
+  private async preencherBanco(empresaId: string, idCandidato: string, relatorio: Awaited<ReturnType<PortalDadosService["montarRelatorioPonto"]>>) {
+    if (relatorio.semRegistro || !relatorio.bancoHoras || !relatorio.inicioContrato) return;
+    const atuais = relatorio.dias.filter((dia) => !dia.anterior && dia.iso >= relatorio.inicioContrato);
+    if (!atuais.length) return;
+    // Saldo que vinha de antes do primeiro dia mostrado.
+    const vespera = dataSpDe(atuais[0].iso, -1);
+    let acumulado = vespera >= relatorio.inicioContrato
+      ? (await this.montarRelatorioPonto(empresaId, idCandidato, relatorio.inicioContrato, vespera)).dias
+        .filter((dia) => !dia.anterior).reduce((soma, dia) => soma + dia.saldoSegundos, 0)
+      : 0;
+    for (const dia of atuais) {
+      acumulado += dia.saldoSegundos;
+      const minutos = paraMinutos(acumulado);
+      dia.banco = minutos < 0 ? `-${relogio(minutos)}` : relogio(minutos);
+      dia.bancoNegativo = minutos < 0;
+    }
+  }
+
+  /** Saldo do banco na ficha: o mesmo "Total" do relatório de ponto (do início do contrato atual até hoje). */
+  private async saldoBanco(empresaId: string, idCandidato: string) {
+    const relatorio = await this.montarRelatorioPonto(empresaId, idCandidato);
+    if (relatorio.semRegistro || !relatorio.inicioContrato) return null;
+    const hoje = dataSp(0);
+    const minutos = (await this.montarRelatorioPonto(empresaId, idCandidato, relatorio.inicioContrato, hoje)).periodo.saldo;
+    return {
+      // "HH:MM" (pode passar de 99 horas: "-206:05").
+      saldo: `${minutos < 0 ? "-" : minutos > 0 ? "+" : ""}${relogio(minutos).replace(/:00$/, "")}`,
+      data: `${hoje.slice(8, 10)}/${hoje.slice(5, 7)}/${hoje.slice(0, 4)}`,
+    };
   }
 
   /** O relatório da pessoa sem conferir login (para o AEJ e o espelho, gerados pelo servidor já autorizado). */
@@ -2379,8 +2415,10 @@ export class PortalDadosService {
         carga: relogio(minutosCarga),
         saldo: saldo.texto,
         saldoNegativo: saldo.negativo && saldo.texto !== "00:00:00",
-        banco: hora?.saldo_bh ?? "",
-        bancoNegativo: Boolean(hora?.saldo_bh?.startsWith("-")),
+        // Saldo acumulado do banco: preenchido em relatorioPontoColaborador (soma dos dias desde o início do contrato).
+        // O saldo_bh gravado pelo sistema antigo não serve: estoura no limite do MySQL (-838:59:59) e tem dias repetidos.
+        banco: "",
+        bancoNegativo: false,
         // Números para somar o período (dia em andamento ainda não entra).
         minutosFeitos: emAndamento ? 0 : minutosFeitos,
         minutosCarga: emAndamento ? 0 : minutosCarga,
@@ -2741,7 +2779,8 @@ export class PortalDadosService {
     `, [id, empresaId]);
     const linha = pessoa.rows[0] ?? await this.pessoaDaContratacao(empresaId, id);
     if (!linha) return null;
-    const banco = linha.id_colaborador ? await this.saldoBanco(String(linha.id_colaborador)) : null;
+    const usaBanco = linha.banco_horas === "1" || linha.banco_horas === 1;
+    const banco = usaBanco ? await this.saldoBanco(empresaId, id) : null;
     return ficha(linha.nome, linha.cargo, [
       ["Nome", linha.nome], ["Nome social", linha.nomesocial], ["CPF", linha.cpf], ["Nascimento", linha.datanascimento],
       ["E-mail", linha.email], ["Celular", linha.celular], ["Telefone", linha.telefonefixo],
@@ -2775,22 +2814,11 @@ export class PortalDadosService {
     return rows.rows[0];
   }
 
-  private async saldoBanco(idColaborador: string) {
-    const rows = await this.db.query<{ saldo: string | null; data: string | null }>(`
-      select saldo_bh as saldo, data
-      from dna_work.banco_horas
-      where id_colaborador = $1 and data ~ '^[0-9]{4}/[0-9]{2}/[0-9]{2}$'
-      order by data desc
-      limit 1
-    `, [idColaborador]);
-    return rows.rows[0];
-  }
-
   private async detalheContratado(empresaId: string, id: string) {
     const rows = await this.db.query(`
       select c.nome, c.cpf, c.email, c.celular, c.datanascimento, v.cargo, m.descricao as modalidade,
              cv.datainicio, cv.datafim, cv.data_contratacao, cv.data_demicao, cv.status,
-             col.departamento, col.salario, col.banco_horas, col.id_colaborador
+             col.departamento, col.salario, col.banco_horas, col.id_colaborador, c.id_candidato
       from dna_work.conratacaovaga cv
       join dna_work.candidato c on c.id_candidato = cv.id_candidato
       left join dna_work.vaga v on v.id_vaga = cv.id_vaga
@@ -2803,7 +2831,10 @@ export class PortalDadosService {
     `, [id, empresaId]);
     const linha = rows.rows[0];
     if (!linha) return null;
-    const banco = linha.id_colaborador ? await this.saldoBanco(String(linha.id_colaborador)) : null;
+    // Contratação encerrada: o saldo do banco é o do contrato atual, que já não é esta.
+    const usaBanco = linha.banco_horas === "1" || linha.banco_horas === 1;
+    const encerrada = Boolean(linha.data_demicao) || Number(linha.status) === 2;
+    const banco = usaBanco && !encerrada ? await this.saldoBanco(empresaId, String(linha.id_candidato)) : null;
     return ficha(linha.nome, linha.cargo, [
       ["Nome", linha.nome], ["CPF", linha.cpf], ["Nascimento", linha.datanascimento],
       ["E-mail", linha.email], ["Celular", linha.celular],
