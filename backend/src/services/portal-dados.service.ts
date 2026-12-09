@@ -2,6 +2,7 @@ import { gravarEmpregado, gravarEmpregador, travarEmpresa } from "../lib/afd-reg
 import crypto from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { AppError } from "../lib/errors.js";
+import { novoCodigoVaga } from "../lib/codigo-vaga.js";
 import { cpfValido, dataIsoValida, proximoId } from "../lib/validacao.js";
 import { problemaNasFerias, somarDias } from "../lib/ferias.js";
 import { postServico } from "../lib/servico.js";
@@ -1816,20 +1817,24 @@ export class PortalDadosService {
     const comparador = crypto.randomBytes(8).toString("hex");
     const texto = vaga.textoHorario.slice(0, 255);
     const client = await this.db.connect();
+    let codigo: string;
     try {
       await client.query("BEGIN");
+      // Sem o interno, o código é gerado aqui, no mesmo formato (ex.: PCN-5306) e sem repetir um que já existe.
+      codigo = await novoCodigoVaga(client);
       await client.query(`
         insert into dna_work.vaga
           (id_vaga, id_empresa, cargo, tipo_vaga, salario, status, dataabertura, comparador, quantidade_posicoes,
            texto_carga, horabase, hora_saida_base, carga_horaria, atribuicaoes, requisitos_desejaveis, beneficios_texto,
-           sexo, idade, idadeate, escolaridade, sede, publicar, faturar, km, data_adicao)
-        values ($1,$2,$3,$4,$5,0,$6,$19,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,1,'S','30',now())
+           sexo, idade, idadeate, escolaridade, sede, publicar, faturar, km, codigo, data_adicao)
+        values ($1,$2,$3,$4,$5,0,$6,$19,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,1,'S','30',$21,now())
       `, [
         id, empresaId, vaga.cargo, vaga.tipo, vaga.salario, dataLegado(new Date().toISOString().slice(0, 10)), vaga.quantidade,
         texto, vaga.entrada, vaga.saida, vaga.cargaHoraria, vaga.atividades, vaga.requisitos.slice(0, 255), vaga.beneficios,
         vaga.sexo, String(vaga.idade), String(vaga.idadeAte), vaga.tipo === 1 && vaga.aceitaMedio ? ESCOLARIDADE_ENSINO_MEDIO : null,
-        comparador, SEDE_DNA,
+        comparador, SEDE_DNA, codigo,
       ]);
+      await client.query("insert into dna_work.codigo_vaga (codigo) values ($1)", [codigo]);
       await gravarValoresPadraoDaVaga(client, comparador);
       await client.query("COMMIT");
     } catch (error) {
@@ -1838,7 +1843,7 @@ export class PortalDadosService {
     } finally {
       client.release();
     }
-    return { id, codigo: null, interno: false };
+    return { id, codigo, interno: false };
   }
 
   /**

@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { hash } from "@node-rs/argon2";
 import type { Pool } from "pg";
 import { AppError } from "../lib/errors.js";
+import { novoCodigoVaga } from "../lib/codigo-vaga.js";
 import {
   TERMOS,
   cnpjValido,
@@ -167,7 +168,6 @@ export class CadastroPublicoService {
     const comprovante = `DNA-${randomBytes(5).toString("hex").toUpperCase()}`;
     const condicoes = condicoesDaModalidade(dados.vaga.modalidade);
     const tipo = dados.vaga.modalidade === "estagio" ? 1 : 2;
-    const codigoVaga = `P${Date.now().toString(36).slice(-8)}`.slice(0, 20);
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
@@ -176,6 +176,8 @@ export class CadastroPublicoService {
       if (await empresaPorCnpj(client, cnpjDigitos)) {
         throw new AppError(409, "EMPRESA_EXISTENTE", "Este CNPJ já está cadastrado. Use o acesso do portal ou fale com a DNA Work.");
       }
+      // Mesmo formato do interno e do Notion (ex.: PCN-5306), conferido contra os códigos que já existem.
+      const codigoVaga = await novoCodigoVaga(client);
       const fantasia = dados.empresa.fantasia || dados.empresa.razao;
       const grupo = local.ponto
         ? await acharOuCriarGrupo(client, { nome: fantasia, email: dados.empresa.email, telefone: dados.empresa.telefoneResponsavel })
