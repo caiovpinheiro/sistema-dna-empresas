@@ -19,6 +19,7 @@ import { GestaoPonto } from "./pages/gestao-ponto";
 import { Alerta, Avatar, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
 import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido, tempoConfirmacao } from "./components/fundo-liquido";
 import { DnaWorkLogo } from "./components/dna-work-logo";
+import { JanelaTermos } from "./components/termos";
 import { ApiError, api, usarGestaoDoPonto } from "./lib/api";
 
 type Empresa = { id: string; nome: string };
@@ -95,6 +96,7 @@ function Portal({ sessao }: { sessao: Sessao }) {
   const [params] = useSearchParams();
   const [aberto, setAberto] = useState(false);
   const [hover, setHover] = useState(false);
+  const [termosAbertos, setTermosAbertos] = useState(false);
   const link = params.get("link");
   const itens = semCadastroDeUsuario(menu.data?.data ?? []);
   const atual = link ? achar(itens, link) : null;
@@ -136,6 +138,11 @@ function Portal({ sessao }: { sessao: Sessao }) {
       <ItemLink href="/senha" label="Alterar senha" icone={KeyRound} ativo={pathname === "/senha"} expandido={expandido} onNavigate={fechar} />
       <Sair compacto={!expandido} />
       <p className={`truncate px-3 pt-1 text-[12px] leading-4 text-on-brand-muted transition-opacity duration-300 ${expandido ? "opacity-100" : "opacity-0"}`} aria-hidden={!expandido}>{sessao.email}</p>
+      <button type="button" tabIndex={expandido ? 0 : -1} aria-hidden={!expandido}
+        onClick={() => { setTermosAbertos(true); fechar(); }}
+        className={`w-fit px-3 text-left text-[11px] leading-4 text-on-brand-muted underline-offset-2 transition-opacity duration-300 hover:text-on-brand hover:underline ${expandido ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+        Termos e compromissos
+      </button>
     </div>
   );
 
@@ -155,6 +162,7 @@ function Portal({ sessao }: { sessao: Sessao }) {
 
   return (
     <div className="app-canvas flex min-h-dvh bg-app text-ink">
+      <JanelaTermos aberta={termosAbertos} onFechar={() => setTermosAbertos(false)} />
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-[12px] focus:bg-primary focus:px-4 focus:py-2.5 focus:font-semibold focus:text-on-primary">Pular para o conteúdo</a>
       {/* Computador: trilho estreito que abre por cima do conteúdo ao passar o mouse (ou com o foco do teclado). */}
       <div className="relative hidden w-[76px] shrink-0 lg:block">

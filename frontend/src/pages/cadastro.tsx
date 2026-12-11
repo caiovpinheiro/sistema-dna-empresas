@@ -4,12 +4,10 @@ import { ApiError, api } from "../lib/api";
 import { botao } from "../components/ui";
 import { CheckSucesso, TextoDesfoque } from "../components/sucesso-animado";
 import { DnaWorkLogo } from "../components/dna-work-logo";
+import { POLITICA_DE_PRIVACIDADE, TextoDosTermos, type SecaoTermo } from "../components/termos";
 import { EditorACombinar, EditorDias, EscolhaDoHorario, aCombinarInicial, aCombinarValido, corpoACombinar, corpoDosDias as corpoDaEscala, erroACombinar, estadoInicial, regrasDaLei, resumoACombinar, resumoDosDias, type ACombinar, type Dia, type DiaForm } from "./jornadas";
 
 type Modalidade = "clt" | "estagio";
-type BlocoTermo = { antes?: string; rotulo?: string; texto: string; item?: boolean };
-type SecaoTermo = { titulo: string; grupo: string | null; blocos: BlocoTermo[] };
-const POLITICA_DE_PRIVACIDADE = "https://dnawork.ai/politica-de-privacidade";
 type Termos = {
   versao: string;
   titulo: string;
@@ -840,27 +838,6 @@ export function CadastroPage() {
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** Texto completo dos Termos e do Anexo I, por seção (o título do Anexo aparece antes da primeira seção dele). */
-function TextoDosTermos({ secoes }: { secoes: SecaoTermo[] }) {
-  return (
-    <div className="mt-4 grid gap-4 text-sm leading-relaxed">
-      {secoes.map((secao, i) => (
-        <section key={`${secao.grupo ?? ""}${secao.titulo}${i}`}>
-          {secao.grupo && secao.grupo !== secoes[i - 1]?.grupo ? <h3 className="mb-3 mt-4 border-t border-line pt-4 text-base font-bold text-ink">{secao.grupo}</h3> : null}
-          {secao.titulo ? <h4 className="font-bold text-ink">{secao.titulo}</h4> : null}
-          <div className="mt-1 grid gap-1.5 text-ink">
-            {secao.blocos.map((bloco, j) => (
-              <p key={j} className={bloco.item ? "pl-4 -indent-3" : undefined}>
-                {bloco.item && !/^[a-z]\) /.test(bloco.texto) ? "• " : null}{bloco.antes}{bloco.rotulo ? <b>{bloco.rotulo} </b> : null}{bloco.texto}
-              </p>
-            ))}
-          </div>
-        </section>
-      ))}
     </div>
   );
 }
