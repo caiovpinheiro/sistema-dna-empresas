@@ -2,13 +2,12 @@ import { gravarEmpregado, gravarEmpregador, travarEmpresa } from "../lib/afd-reg
 import crypto from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { AppError } from "../lib/errors.js";
-import { novoCodigoVaga } from "../lib/codigo-vaga.js";
 import { cpfValido, dataIsoValida, proximoId } from "../lib/validacao.js";
 import { problemaNasFerias, somarDias } from "../lib/ferias.js";
 import { postServico } from "../lib/servico.js";
 import { SENHA_MINIMA, gravarSenha } from "../lib/senha-colaborador.js";
 import { conferirPar, conferirSobreposicao } from "./ponto-colaborador.service.js";
-import { SEDE_DNA, USA_ASAAS, gravarValoresPadraoDaVaga, semAcento } from "../lib/empresa-interno.js";
+import { SEDE_DNA, USA_ASAAS, semAcento } from "../lib/empresa-interno.js";
 import { ABRANGENCIAS, dataNoAno, feriadosNacionais, isoDe, type Abrangencia } from "../lib/feriados.js";
 
 /**
@@ -1762,9 +1761,8 @@ export class PortalDadosService {
   }
 
   /**
-   * Abre a vaga no interno (POST /api/v1/servico/vagas), que grava no Lightsail, em public.vaga e em dna_work.vaga
-   * como a "Nova vaga" de lá. Sem o interno configurado, ou com a empresa fora do cadastro novo do interno,
-   * grava só em dna_work.vaga (aparece em Vagas do interno, mas não na triagem).
+   * Abre a vaga no interno (POST /api/v1/servico/vagas), que grava em public.vaga e em dna_work.vaga como a "Nova vaga"
+   * de lá. Empresa que ainda não está no interno entra lá na hora, e a inativa volta a ativa. Sem o interno, a vaga não abre.
    */
   async salvarVaga(usuarioId: string, empresaId: string, body: Record<string, string>, email = "") {
     await this.garantir(usuarioId, empresaId);
@@ -1803,52 +1801,29 @@ export class PortalDadosService {
       const dados = resposta.body?.data as { ids?: string[]; codigo?: string } | undefined;
       if (resposta.status === 201 && dados?.ids?.length) return { id: dados.ids[0], codigo: dados.codigo ?? null, interno: true };
       const codigo = resposta.body?.error?.code;
-      if (codigo !== "EMPRESA_FORA_DA_TELA") {
-        this.avisar("vaga: interno recusou ou não respondeu", { status: resposta.status, codigo, empresaId });
-        if (resposta.status === 422 && resposta.body?.error?.message) throw new AppError(422, "VALIDACAO", resposta.body.error.message);
-        throw new AppError(503, "INTERNO_INDISPONIVEL", "Não foi possível abrir a vaga agora. Nada foi gravado; tente de novo em instantes.");
-      }
-      this.avisar("vaga: empresa fora do cadastro novo do interno, gravando só em dna_work.vaga", { empresaId });
-    } else {
-      this.avisar("vaga: interno não configurado ou empresa sem UUID, gravando só em dna_work.vaga", { empresaId });
+      this.avisar("vaga: interno recusou ou não respondeu", { status: resposta.status, codigo, empresaId });
+      if ([409, 422].includes(resposta.status) && resposta.body?.error?.message) throw new AppError(422, "VALIDACAO", resposta.body.error.message);
+      throw new AppError(503, "INTERNO_INDISPONIVEL", "Não foi possível abrir a vaga agora. Nada foi gravado; tente de novo em instantes.");
     }
-    const id = crypto.randomUUID();
-    // dna_work.vaga.comparador é varchar(30): o UUID (36) estourava a coluna. Mesmo formato do cadastro público.
-    const comparador = crypto.randomBytes(8).toString("hex");
-    const texto = vaga.textoHorario.slice(0, 255);
-    const client = await this.db.connect();
-    let codigo: string;
-    try {
-      await client.query("BEGIN");
-      // Sem o interno, o código é gerado aqui, no mesmo formato (ex.: PCN-5306) e sem repetir um que já existe.
-      codigo = await novoCodigoVaga(client);
-      await client.query(`
-        insert into dna_work.vaga
-          (id_vaga, id_empresa, cargo, tipo_vaga, salario, status, dataabertura, comparador, quantidade_posicoes,
-           texto_carga, horabase, hora_saida_base, carga_horaria, atribuicaoes, requisitos_desejaveis, beneficios_texto,
-           sexo, idade, idadeate, escolaridade, sede, publicar, faturar, km, codigo, data_adicao)
-        values ($1,$2,$3,$4,$5,0,$6,$19,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$20,1,'S','30',$21,now())
-      `, [
-        id, empresaId, vaga.cargo, vaga.tipo, vaga.salario, dataLegado(new Date().toISOString().slice(0, 10)), vaga.quantidade,
-        texto, vaga.entrada, vaga.saida, vaga.cargaHoraria, vaga.atividades, vaga.requisitos.slice(0, 255), vaga.beneficios,
-        vaga.sexo, String(vaga.idade), String(vaga.idadeAte), vaga.tipo === 1 && vaga.aceitaMedio ? ESCOLARIDADE_ENSINO_MEDIO : null,
-        comparador, SEDE_DNA, codigo,
-      ]);
-      await client.query("insert into dna_work.codigo_vaga (codigo) values ($1)", [codigo]);
-      await gravarValoresPadraoDaVaga(client, comparador);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
+    // Sem o interno não abre: a vaga gravada só no cadastro antigo não chegava à triagem nem ao n8n.
+    this.avisar("vaga: interno não configurado ou empresa sem UUID, vaga não aberta", { empresaId });
+    throw new AppError(503, "INTERNO_INDISPONIVEL", "Não foi possível abrir a vaga agora. Nada foi gravado; fale com a DNA Work.");
+  }
+
+  /** Depois de mexer em vaga direto no cadastro (ex.: cancelar), o interno grava public.vaga na hora (triagem e n8n). */
+  private async espelharNoInterno(ids: string[]) {
+    if (!ids.length) return;
+    if (!this.interno.url || !this.interno.token) {
+      this.avisar("vaga: interno não configurado, public.vaga não foi atualizada", { ids });
+      return;
     }
-    return { id, codigo, interno: false };
+    const resposta = await postServico(this.interno.url, this.interno.token, "/api/v1/servico/vagas/espelhar", { ids });
+    if (resposta.status !== 200) this.avisar("vaga: interno não atualizou public.vaga", { status: resposta.status, ids });
   }
 
   /**
    * Cancela a vaga como a edição do interno faz: status 6 ("cancelada", situação Fechada) em dna_work.vaga, em todas as
-   * posições da vaga (mesmo comparador). A triagem do interno tira a vaga de public.vaga na próxima busca.
+   * posições da vaga (mesmo comparador). O interno tira a vaga de public.vaga na hora.
    * Só vaga aberta ou pausada: 4 (confecção de contrato) e 1 (contratada) mexem em contratação e faturamento.
    */
   async cancelarVaga(usuarioId: string, empresaId: string, idVaga: string, email = "") {
@@ -1882,6 +1857,8 @@ export class PortalDadosService {
         );
       }
       await client.query("COMMIT");
+      // A vaga cancelada sai de public.vaga (triagem e n8n) na hora.
+      await this.espelharNoInterno(canceladas.rows.map((linha) => linha.id_vaga));
       return { canceladas: canceladas.rowCount ?? 0 };
     } catch (error) {
       await client.query("ROLLBACK");

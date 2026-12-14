@@ -85,6 +85,8 @@ export class CadastroPublicoService {
       /** GOOGLE_MAPS_API_KEY, a mesma do interno. Sem ela a empresa fica só em dna_work.empresa, pendente de ligar ao grupo. */
       googleMapsKey?: string;
       avisar?: (mensagem: string, extra?: Record<string, unknown>) => void;
+      /** Pede ao interno para gravar public.vaga na hora (triagem e n8n). */
+      espelharVagas?: (ids: string[]) => Promise<void>;
     } = {},
   ) {}
 
@@ -342,6 +344,8 @@ export class CadastroPublicoService {
         );
       }
       await client.query("COMMIT");
+      // Empresa com localização já está em public.empresa: a vaga entra em public.vaga (triagem e n8n) na hora.
+      if (local.ponto) await this.opcoes.espelharVagas?.([vagaId]).catch(() => undefined);
       if (!local.ponto) {
         this.opcoes.avisar?.("cadastro: empresa sem localização, gravada só em dna_work.empresa e pendente de grupo", {
           empresaId, motivo: local.motivo,

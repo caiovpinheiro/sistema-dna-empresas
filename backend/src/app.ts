@@ -12,7 +12,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { EmpresaConfig } from "./config.js";
 import { AppError } from "./lib/errors.js";
-import { pingServico, tokenDoServico } from "./lib/servico.js";
+import { pingServico, postServico, tokenDoServico } from "./lib/servico.js";
 import { ipDoPedido, registrarAcesso, registrarUsoDosTermos } from "./lib/registro-acesso.js";
 import { TERMO_VERSAO } from "./lib/cadastro-texto.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
@@ -85,6 +85,12 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const cadastro = new CadastroPublicoService(db, {
     googleMapsKey: config.GOOGLE_MAPS_API_KEY,
     avisar: (mensagem, extra) => app.log.warn(extra ?? {}, mensagem),
+    espelharVagas: async (ids) => {
+      const resposta = config.INTERNO_API_URL && config.SERVICE_TOKEN
+        ? await postServico(config.INTERNO_API_URL, config.SERVICE_TOKEN, "/api/v1/servico/vagas/espelhar", { ids })
+        : { status: 0 };
+      if (resposta.status !== 200) app.log.warn({ status: resposta.status, ids }, "cadastro: interno não gravou a vaga em public.vaga");
+    },
   });
 
   app.setErrorHandler((error: unknown, request, reply) => {
