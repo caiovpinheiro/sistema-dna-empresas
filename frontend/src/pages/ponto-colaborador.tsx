@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, FileDown, KeyRound, MessageSquarePlus, Plus, UsersRound } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileDown, KeyRound, MapPin, MessageSquarePlus, Plus, UsersRound } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Alerta, Badge, Button, Card, Field, Input, Textarea, Select } from "../components/ui";
@@ -197,6 +197,11 @@ export function PontoPage() {
               {confirmar ? <p className="text-sm text-warning">A última batida foi há menos de 5 minutos. Envie de novo para confirmar.</p> : null}
               {erro ? <p className="text-sm text-danger" role="alert">{erro}</p> : null}
               <Button type="submit" className="h-12 rounded-full" disabled={bater.isPending}>{bater.isPending ? "Registrando…" : confirmar ? "Confirmar batida" : `Registrar ${titulo.toLowerCase()}`}</Button>
+              {/* Aviso ao colaborador (LGPD): a empresa é a controladora e precisa informar a coleta de localização. */}
+              <p className="flex items-start justify-center gap-1.5 text-xs text-muted">
+                <MapPin size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Ao registrar o ponto, sua localização no momento da marcação é registrada e enviada à {dados.empresa}. Ela não é acompanhada em nenhum outro momento.</span>
+              </p>
             </form>
           )}
         </Card>
