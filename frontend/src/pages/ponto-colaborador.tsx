@@ -16,11 +16,14 @@ type Posicao = { latitude: number; longitude: number; precisao: number | null; m
 /** A pessoa tentou bater sem localização: a tela pergunta antes de registrar assim. */
 class SemLocalizacao extends Error {}
 
-type FalhaLocal = "bloqueada" | "indisponivel" | "demorou" | "sem_suporte";
+type FalhaLocal = "bloqueada" | "sistema" | "indisponivel" | "demorou" | "sem_suporte";
 
 /** O que dizer ao colaborador quando a localização não vem (a batida é registrada do mesmo jeito). */
 const AVISO_LOCAL: Record<FalhaLocal, string> = {
-  bloqueada: "A localização está bloqueada para este site. Clique no ícone ao lado do endereço do site, em Localização escolha Permitir e recarregue a página.",
+  // O navegador não mostra o pedido de novo depois de bloqueado: só a pessoa libera, pelo ícone na barra de endereço.
+  bloqueada: "O navegador está bloqueando a localização deste site. Clique no ícone de localização riscado (ou no cadeado) na barra de endereço, escolha Permitir e recarregue a página.",
+  // O site está liberado, mas o sistema do aparelho não deixa o navegador usar a localização.
+  sistema: "O navegador permitiu, mas a localização do aparelho está desligada. No Windows: Configurações > Privacidade e segurança > Localização, ligue \"Serviços de localização\" e \"Permitir que aplicativos da área de trabalho acessem sua localização\". No celular: ligue a Localização e permita para o navegador. Depois recarregue a página.",
   indisponivel: "O aparelho não conseguiu achar sua localização. Confira se a localização está ligada nas configurações do aparelho (no Windows: Configurações > Privacidade e segurança > Localização).",
   demorou: "A localização está demorando para responder. Toque em Ativar localização para tentar de novo.",
   sem_suporte: "Este navegador não informa a localização.",
@@ -46,7 +49,14 @@ function lerPosicao(opcoes: PositionOptions & { timeout: number }): Promise<{ po
       },
       (erro) => {
         window.clearTimeout(limite);
-        resolve({ falha: erro.code === erro.PERMISSION_DENIED ? "bloqueada" : erro.code === erro.TIMEOUT ? "demorou" : "indisponivel" });
+        if (erro.code !== erro.PERMISSION_DENIED) {
+          resolve({ falha: erro.code === erro.TIMEOUT ? "demorou" : "indisponivel" });
+          return;
+        }
+        // Negado com o site liberado = quem bloqueia é o sistema do aparelho (Windows, Android, iOS), não o navegador.
+        void (navigator.permissions?.query({ name: "geolocation" }) ?? Promise.reject())
+          .then((estado) => resolve({ falha: estado.state === "granted" ? "sistema" : "bloqueada" }))
+          .catch(() => resolve({ falha: "bloqueada" }));
       },
       opcoes,
     );
@@ -187,10 +197,13 @@ export function PontoPage() {
   // Pede a localização ao abrir e no botão "Ativar localização" (um toque da pessoa faz o navegador mostrar o pedido,
   // que às vezes ele esconde quando a página pede sozinha).
   const [buscandoLocal, setBuscandoLocal] = useState(false);
-  const pedirLocal = (opcoes: PositionOptions & { timeout: number }) => {
+  // Hora da última tentativa pelo botão, para a pessoa ver que o clique fez alguma coisa.
+  const [tentativa, setTentativa] = useState("");
+  const pedirLocal = (opcoes: PositionOptions & { timeout: number }, peloBotao = false) => {
     setBuscandoLocal(true);
     void lerPosicao(opcoes).then((resultado) => {
       setBuscandoLocal(false);
+      if (peloBotao) setTentativa(horaSp());
       if ("posicao" in resultado) { setLocal(resultado.posicao); setAvisoLocal(""); }
       else setAvisoLocal(AVISO_LOCAL[resultado.falha]);
     });
@@ -260,9 +273,10 @@ export function PontoPage() {
               {avisoLocal ? (
                 <div className="grid justify-items-center gap-2 rounded-[12px] bg-app px-3 py-2">
                   <p className="text-xs text-warning">{avisoLocal} Sem a localização, o ponto é registrado do mesmo jeito.</p>
-                  <Button type="button" variant="secondary" tamanho="sm" disabled={buscandoLocal} onClick={() => pedirLocal({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })}>
+                  <Button type="button" variant="secondary" tamanho="sm" disabled={buscandoLocal} onClick={() => pedirLocal({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }, true)}>
                     <MapPin size={14} /> {buscandoLocal ? "Procurando…" : "Ativar localização"}
                   </Button>
+                  {tentativa && !buscandoLocal ? <p className="text-xs text-muted">Tentamos de novo às {tentativa} e a localização continua indisponível.</p> : null}
                 </div>
               ) : local ? <p className="text-xs text-success">Localização ativada.</p> : null}
               {perguntarSemLocal ? (
