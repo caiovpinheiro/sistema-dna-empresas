@@ -25,7 +25,7 @@ export function Saldo({ minutos, className = "" }: { minutos: number | null | un
 type LinhaRelatorio = {
   id_candidato: string; nome: string; cargo: string; departamento: string; jornada: string; modalidade: string; situacao: string;
   feitos: number; previstos: number; saldo: number; saldoTotal: number | null; noturnos?: number;
-  diasTrabalhados: number; faltas: number; incompletas: number; atestados: number; almocoPerto: number; estagioAcima: boolean;
+  diasTrabalhados: number; faltas: number; incompletas: number; atestados: number; almocoPerto: number; estagioAcima: boolean; foraDoLocal?: number; semLocal?: number;
 };
 type Relatorio = { de: string; ate: string; linhas: LinhaRelatorio[] };
 
@@ -136,7 +136,7 @@ export function RelatorioPonto() {
                   <table className="data-table min-w-[960px]">
                     <thead>
                       <tr>
-                        {["Colaborador", "Jornada", "Dias", "Trabalhado", ...(temNoturno ? ["Noturno"] : []), "Previsto", "Saldo do período", "Saldo total", "Ocorrências"].map((titulo) => <th key={titulo}>{titulo}</th>)}
+                        {["Colaborador", "Jornada", "Dias", "Trabalhado", ...(temNoturno ? ["Noturno"] : []), "Previsto", "Saldo do período", "Saldo total", "Local", "Ocorrências"].map((titulo) => <th key={titulo}>{titulo}</th>)}
                       </tr>
                     </thead>
                     <tbody>
@@ -153,6 +153,7 @@ export function RelatorioPonto() {
                           <td className="tabular-nums text-muted">{horasMin(linha.previstos)}</td>
                           <td><Saldo minutos={linha.saldo} /></td>
                           <td><Saldo minutos={linha.saldoTotal} /></td>
+                          <td className="whitespace-nowrap text-sm"><LocalDoPeriodo linha={linha} /></td>
                           <td><Ocorrencias linha={linha} /></td>
                         </tr>
                       ))}
@@ -189,6 +190,17 @@ export function RelatorioPonto() {
       ) : null}
     </div>
   );
+}
+
+/** Localização das batidas no período: fora do local de trabalho e sem localização (só aviso). */
+function LocalDoPeriodo({ linha }: { linha: LinhaRelatorio }) {
+  const partes = [
+    linha.foraDoLocal ? <span key="fora" className="font-semibold text-warning">Fora: {linha.foraDoLocal}</span> : null,
+    linha.semLocal ? <span key="sem" className="text-muted">Sem local: {linha.semLocal}</span> : null,
+  ].filter(Boolean);
+  if (!linha.diasTrabalhados) return <span className="text-subtle">—</span>;
+  if (!partes.length) return <span className="text-muted">OK</span>;
+  return <>{partes.flatMap((parte, i) => (i ? [<span key={`s${i}`} className="text-subtle"> · </span>, parte] : [parte]))}</>;
 }
 
 function Ocorrencias({ linha }: { linha: LinhaRelatorio }) {

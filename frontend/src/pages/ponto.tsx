@@ -12,6 +12,7 @@ import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Input, Resu
 import { CampoBusca, Consulta, TabelaLinhas } from "./consultas";
 import { nomeModalidade, useJornadas } from "./jornadas";
 import { filtrar } from "../lib/busca";
+import { PinoLocal, type LocalMarcacao } from "../components/local-marcacao";
 
 type Linha = Record<string, string | number | null>;
 
@@ -167,9 +168,9 @@ export function FeriadoNovo({ aoFechar }: { aoFechar?: () => void } = {}) {
 
 export { RelatorioPonto } from "./relatorio-ponto";
 
-type ResumoPeriodo = { feitos: number; previstos: number; saldo: number; diasTrabalhados: number; faltas: number; incompletas: number; atestados: number; almocoPerto?: number; noturnos?: number };
-type Marcacao = { entrada: string; saida: string; ajustada: boolean };
-type DiaPonto = { data: string; dia: string; anterior?: boolean; incompleta?: boolean; ajustado?: boolean; alertaAlmoco?: string; situacao: string; entrada1: string; saida1: string; entrada2: string; saida2: string; marcacoes?: Marcacao[]; noturno?: string; total: string; carga: string; saldo: string; saldoNegativo: boolean; banco: string; bancoNegativo: boolean };
+type ResumoPeriodo = { feitos: number; previstos: number; saldo: number; diasTrabalhados: number; faltas: number; incompletas: number; atestados: number; almocoPerto?: number; noturnos?: number; foraDoLocal?: number; semLocal?: number };
+type Marcacao = { entrada: string; saida: string; ajustada: boolean; localEntrada?: LocalMarcacao | null; localSaida?: LocalMarcacao | null };
+type DiaPonto = { data: string; dia: string; anterior?: boolean; incompleta?: boolean; ajustado?: boolean; alertaAlmoco?: string; foraDoLocal?: boolean; situacao: string; entrada1: string; saida1: string; entrada2: string; saida2: string; marcacoes?: Marcacao[]; noturno?: string; total: string; carga: string; saldo: string; saldoNegativo: boolean; banco: string; bancoNegativo: boolean };
 type RelatorioPessoa = {
   nome: string; cargo: string; bancoHoras: boolean; semRegistro?: boolean; estagio?: boolean; desligado?: boolean;
   inicioContrato?: string; temAnterior?: boolean; cadastro?: Record<string, string>;
@@ -288,6 +289,8 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
             </p>
             {pessoa.periodo.noturnos ? <p className="text-xs text-muted">{horasMin(pessoa.periodo.noturnos)} de trabalho noturno (22h às 5h, com a hora reduzida), para o adicional noturno.</p> : null}
             {pessoa.periodo.incompletas ? <p className="text-xs font-semibold text-warning">{pessoa.periodo.incompletas} {pessoa.periodo.incompletas === 1 ? "batida incompleta" : "batidas incompletas"}: falta a saída</p> : null}
+            {pessoa.periodo.foraDoLocal ? <p className="text-xs font-semibold text-warning">{pessoa.periodo.foraDoLocal} {pessoa.periodo.foraDoLocal === 1 ? "batida fora do local de trabalho" : "batidas fora do local de trabalho"}</p> : null}
+            {pessoa.periodo.semLocal ? <p className="text-xs text-muted">{pessoa.periodo.semLocal} {pessoa.periodo.semLocal === 1 ? "batida sem localização" : "batidas sem localização"}</p> : null}
             {pessoa.periodo.almocoPerto ? <p className="text-xs font-semibold text-danger">{pessoa.periodo.almocoPerto} {pessoa.periodo.almocoPerto === 1 ? "dia com almoço" : "dias com almoço"} a menos de 1 hora da entrada ou da saída</p> : null}
             {pessoa.estagio && pessoa.periodo.saldo > 0 ? <p className="text-xs font-semibold text-warning">Estágio acima da jornada: a Lei do Estágio não permite hora extra.</p> : null}
           </Card>
@@ -315,18 +318,19 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
                       {dataBr(dia.data)}
                       {dia.anterior ? <span className="ml-2 align-middle"><Badge value="Desligado">Contrato anterior</Badge></span> : null}
                       {dia.ajustado ? <span className="ml-2 align-middle" title="Horário corrigido ou incluído por pedido aprovado. A marcação original do relógio continua guardada."><Badge value="pendente">Ajustado</Badge></span> : null}
+                      {dia.foraDoLocal ? <span className="ml-2 align-middle" title="Alguma batida deste dia foi feita fora do local de trabalho. Passe o mouse no alfinete para ver a distância."><Badge value="almoco">Fora do local</Badge></span> : null}
                       {dia.alertaAlmoco ? <span className="ml-2 align-middle" title={dia.alertaAlmoco}><Badge value="almoco">Almoço perto {/entrada e da saída/.test(dia.alertaAlmoco) ? "das pontas" : /da entrada/.test(dia.alertaAlmoco) ? "da entrada" : "da saída"}</Badge></span> : null}
                     </td>
                     <td className="text-muted">{dia.dia}</td>
-                    <td className={cn("tabular-nums", dia.situacao ? "font-semibold text-warning" : "")}>{dia.situacao || dia.entrada1 || "—"}</td>
-                    <td className="tabular-nums">{dia.saida1 || (dia.incompleta && dia.entrada1 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
-                    <td className="tabular-nums">{dia.entrada2 || "—"}</td>
-                    <td className="tabular-nums">{dia.saida2 || (dia.incompleta && dia.entrada2 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
+                    <td className={cn("whitespace-nowrap tabular-nums", dia.situacao ? "font-semibold text-warning" : "")}>{dia.situacao || dia.entrada1 || "—"}{dia.situacao ? null : <PinoLocal local={dia.marcacoes?.[0]?.localEntrada} />}</td>
+                    <td className="whitespace-nowrap tabular-nums">{dia.saida1 ? <>{dia.saida1}<PinoLocal local={dia.marcacoes?.[0]?.localSaida} /></> : (dia.incompleta && dia.entrada1 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
+                    <td className="whitespace-nowrap tabular-nums">{dia.entrada2 ? <>{dia.entrada2}<PinoLocal local={dia.marcacoes?.[1]?.localEntrada} /></> : "—"}</td>
+                    <td className="whitespace-nowrap tabular-nums">{dia.saida2 ? <>{dia.saida2}<PinoLocal local={dia.marcacoes?.[1]?.localSaida} /></> : (dia.incompleta && dia.entrada2 ? <span className="font-semibold text-warning">Sem saída</span> : "—")}</td>
                     {temMais ? (
                       <td className="tabular-nums">
                         {(dia.marcacoes ?? []).slice(2).map((marcacao, indice) => (
                           <span key={indice} className="mr-2 inline-block whitespace-nowrap">
-                            {marcacao.entrada}–{marcacao.saida || <span className="font-semibold text-warning">sem saída</span>}
+                            {marcacao.entrada}<PinoLocal local={marcacao.localEntrada} />–{marcacao.saida ? <>{marcacao.saida}<PinoLocal local={marcacao.localSaida} /></> : <span className="font-semibold text-warning">sem saída</span>}
                           </span>
                         ))}
                         {(dia.marcacoes?.length ?? 0) <= 2 ? "—" : null}
