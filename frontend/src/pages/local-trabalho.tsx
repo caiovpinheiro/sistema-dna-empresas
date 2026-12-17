@@ -107,7 +107,8 @@ function TrocarLocal({ idCandidato, podeVoltar, aoFechar }: { idCandidato?: stri
     onSuccess: (resposta) => setConferido(resposta.data),
   });
   const salvar = useMutation({
-    mutationFn: (endereco: Endereco | null) => api<LocalAtual>(caminho(idCandidato), { method: "PUT", body: JSON.stringify({ endereco, desde }) }),
+    // Grava o ponto já conferido no mapa: o servidor não consulta o Google de novo.
+    mutationFn: (local: Conferido | null) => api<LocalAtual>(caminho(idCandidato), { method: "PUT", body: JSON.stringify({ local, desde }) }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["local-trabalho"] });
       await queryClient.invalidateQueries({ queryKey: ["ponto-colaborador"] });
@@ -116,7 +117,7 @@ function TrocarLocal({ idCandidato, podeVoltar, aoFechar }: { idCandidato?: stri
   });
   const erro = conferir.error ?? salvar.error;
   return (
-    <form className="grid gap-3 rounded-[12px] border border-line p-3" onSubmit={(event) => { event.preventDefault(); if (conferido) salvar.mutate(form); else conferir.mutate(); }}>
+    <form className="grid gap-3 rounded-[12px] border border-line p-3" onSubmit={(event) => { event.preventDefault(); if (conferido) salvar.mutate(conferido); else conferir.mutate(); }}>
       <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_7rem]">
         <Field label="CEP"><Input inputMode="numeric" value={form.cep} onChange={(event) => { definir("cep", event.target.value); void buscarCep(event.target.value); }} /></Field>
         <Field label="Rua"><Input value={form.logradouro} onChange={(event) => definir("logradouro", event.target.value)} /></Field>

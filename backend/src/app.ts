@@ -565,7 +565,11 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     cidade: z.string().trim().max(120),
     uf: z.string().trim().max(2),
   });
-  const trocaLocal = z.object({ endereco: enderecoLocal.nullable(), desde: z.string().optional() });
+  // Grava o ponto que a tela já conferiu no mapa (POST /ponto/local/conferir): salvar não consulta o Google de novo.
+  const trocaLocal = z.object({
+    local: z.object({ lat: z.number().finite().min(-90).max(90), lng: z.number().finite().min(-180).max(180), endereco: z.string().trim().min(1).max(500) }).nullable(),
+    desde: z.string().optional(),
+  });
   const localDaPessoa: Guarda = (r, c) => { cadastroDe(r, c); noAlcance(r, c, ["cadastro"]); };
   rotaDoPonto("GET", "/ponto/local", soEmpresa, (_r, c) => locais.atual(c.empresaId, null));
   rotaDoPonto("PUT", "/ponto/local", (_r, c) => exigirLoginDaEmpresa(c.acesso), (r, c) => locais.definir(c.empresaId, null, ler(trocaLocal, r.body), c.usuarioId));

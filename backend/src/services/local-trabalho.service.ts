@@ -13,6 +13,8 @@ export type LocalAtual = {
 };
 
 type Geocode = typeof localizar;
+/** Ponto achado pelo `conferir` e confirmado pela pessoa no mapa. */
+export type Conferido = { lat: number; lng: number; endereco: string };
 
 /** O local da empresa toda muda a referência de todos (inclusive a do próprio gestor): só o login da empresa troca. */
 export function exigirLoginDaEmpresa(acesso: { limitado: boolean }) {
@@ -101,7 +103,7 @@ export class LocalTrabalhoService {
   }
 
   /** Acha o endereço no Google sem salvar, para a pessoa conferir no mapa. */
-  async conferir(endereco: EnderecoLocal): Promise<{ lat: number; lng: number; endereco: string }> {
+  async conferir(endereco: EnderecoLocal): Promise<Conferido> {
     const cep = String(endereco.cep ?? "").replace(/\D/g, "");
     const texto = enderecoParaGeocode(endereco);
     if (cep.length !== 8 && !texto) {
@@ -120,12 +122,13 @@ export class LocalTrabalhoService {
   }
 
   /**
-   * Troca o local a partir de `desde` (padrão hoje). `endereco` nulo = deixa de ter local próprio: a pessoa volta ao da
-   * empresa e a empresa volta ao endereço do cadastro.
+   * Troca o local a partir de `desde` (padrão hoje), gravando o ponto que a pessoa já conferiu no mapa (`conferir`), sem
+   * consultar o Google de novo. `local` nulo = deixa de ter local próprio: a pessoa volta ao da empresa e a empresa volta
+   * ao endereço do cadastro.
    */
-  async definir(empresaId: string, idColaborador: string | null, entrada: { endereco: EnderecoLocal | null; desde?: string }, autor: string): Promise<LocalAtual> {
+  async definir(empresaId: string, idColaborador: string | null, entrada: { local: Conferido | null; desde?: string }, autor: string): Promise<LocalAtual> {
     const desde = dataIsoValida(entrada.desde) ?? hojeSp();
-    const achado = entrada.endereco ? await this.conferir(entrada.endereco) : null;
+    const achado = entrada.local;
     await this.db.query(`
       insert into dna_work.ponto_local_trabalho (id_empresa, id_colaborador, desde, endereco, lat, lng, criado_por)
       values ($1, $2, $3, $4, $5, $6, $7)
