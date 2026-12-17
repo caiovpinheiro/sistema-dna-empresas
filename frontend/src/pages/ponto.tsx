@@ -13,6 +13,7 @@ import { CampoBusca, Consulta, TabelaLinhas } from "./consultas";
 import { nomeModalidade, useJornadas } from "./jornadas";
 import { filtrar } from "../lib/busca";
 import { PinoLocal, type LocalMarcacao } from "../components/local-marcacao";
+import { LocalTrabalhoEmpresa } from "./local-trabalho";
 
 type Linha = Record<string, string | number | null>;
 
@@ -193,7 +194,12 @@ export function ColaboradoresPonto() {
         rotuloInativos="Desligados"
         singular="colaborador"
         plural="colaboradores"
-        acoes={pode("cadastro") ? <Button onClick={abrirJanela}><Plus size={16} /> Cadastrar colaborador</Button> : null}
+        acoes={pode("cadastro") || pode("empresa") ? (
+          <div className="flex flex-wrap gap-2">
+            {pode("empresa") ? <LocalTrabalhoEmpresa /> : null}
+            {pode("cadastro") ? <Button onClick={abrirJanela}><Plus size={16} /> Cadastrar colaborador</Button> : null}
+          </div>
+        ) : null}
         linkNome={(linha) => linha.id_candidato ? `/ponto/colaborador/${linha.id_candidato}` : null}
         colunas={[{ chave: "nome", titulo: "Colaborador" }, { chave: "datainicio", titulo: "Início" }, { chave: "cargo", titulo: "Cargo" }, { chave: "modalidade", titulo: "Modalidade" }, { chave: "jornada", titulo: "Jornada" }, { chave: "situacao", titulo: "Situação" }]}
       />
@@ -240,7 +246,7 @@ export function RelatorioPontoColaborador({ id }: { id: string }) {
           <ApagarColaborador id={id} nome={pessoa.nome || "o colaborador"} desligado={Boolean(pessoa.desligado)} aoReativar={() => setReativando(true)} />
         </div>
       ) : null} />
-      {pessoa && !pessoa.semRegistro && (pode("cadastro") || pode("empresa")) ? <ConfiguracaoPonto id={id} estagio={Boolean(pessoa.estagio)} desligado={Boolean(pessoa.desligado)} jornada={pode("cadastro")} ferias={pode("empresa")} /> : null}
+      {pessoa && !pessoa.semRegistro && (pode("cadastro") || pode("empresa")) ? <ConfiguracaoPonto id={id} estagio={Boolean(pessoa.estagio)} desligado={Boolean(pessoa.desligado)} jornada={pode("cadastro")} ferias={pode("empresa")} local={pode("cadastro")} /> : null}
       {pessoa?.semPermissaoVer ? <Alerta tom="info">Você pode cadastrar e configurar esta pessoa, mas não tem permissão para ver as batidas e o saldo dela.</Alerta> : null}
       <Janela titulo={`Reativar ${pessoa?.nome ?? ""}`} descricao="A pessoa volta como se fosse nova: sem saldo nem banco de horas. Confira a modalidade e o início." aberta={reativando} onFechar={() => setReativando(false)}>
         <ColaboradorNovo reativar iniciais={{ ...(pessoa?.cadastro ?? {}), inicio: hojeIso() }} aoFechar={() => { setReativando(false); setPeriodo({}); setDe(""); setAte(""); }} />
