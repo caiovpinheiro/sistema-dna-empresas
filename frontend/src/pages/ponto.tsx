@@ -183,7 +183,7 @@ type RelatorioPessoa = {
 
 export function ColaboradoresPonto() {
   const [janela, abrirJanela, fecharJanela] = useCadastroNaUrl();
-  const { pode } = useAcesso();
+  const { pode, limitado } = useAcesso();
   return (
     <>
       <Consulta
@@ -194,9 +194,10 @@ export function ColaboradoresPonto() {
         rotuloInativos="Desligados"
         singular="colaborador"
         plural="colaboradores"
-        acoes={pode("cadastro") || pode("empresa") ? (
+        acoes={pode("cadastro") || !limitado ? (
           <div className="flex flex-wrap gap-2">
-            {pode("empresa") ? <LocalTrabalhoEmpresa /> : null}
+            {/* Local de todos: só o login da empresa (o gestor mudaria a referência das próprias batidas). */}
+            {!limitado ? <LocalTrabalhoEmpresa /> : null}
             {pode("cadastro") ? <Button onClick={abrirJanela}><Plus size={16} /> Cadastrar colaborador</Button> : null}
           </div>
         ) : null}

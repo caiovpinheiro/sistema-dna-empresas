@@ -72,3 +72,20 @@ export function classificar(coord: Coordenada | null, ref: Referencia | null, in
   const raio = RAIO_BASE_M + Math.min(coord.precisao ?? 0, PRECISAO_MAX_M);
   return { situacao: distancia > raio ? "fora" : "ok", lat: coord.lat, lng: coord.lng, distancia };
 }
+
+/**
+ * Localização que vem do app na batida. Nunca recusa a batida (Portaria 671, art. 74): o que não for número válido vira
+ * null; sem latitude e longitude válidas juntas, nenhuma das duas é gravada. Precisão acima de 100 km fica em 100 km.
+ */
+export function localDaBatida(corpo: { latitude?: unknown; longitude?: unknown; precisao?: unknown }) {
+  const num = (valor: unknown) => (typeof valor === "number" && Number.isFinite(valor) ? valor : null);
+  const lat = num(corpo.latitude);
+  const lng = num(corpo.longitude);
+  const valida = lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const precisao = num(corpo.precisao);
+  return {
+    latitude: valida ? lat : null,
+    longitude: valida ? lng : null,
+    precisao: valida && precisao !== null && precisao >= 0 ? Math.min(Math.round(precisao), 100000) : null,
+  };
+}

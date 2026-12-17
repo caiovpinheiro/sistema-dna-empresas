@@ -13,18 +13,22 @@ type Comprovante = { id: number; tipo: "entrada" | "saida"; data: string; hora: 
 
 type Posicao = { latitude: number; longitude: number; precisao: number | null; momento: number };
 
-/** Lê a posição do aparelho; null quando a pessoa não autoriza, o aparelho não tem ou demora demais. */
-function lerPosicao(opcoes: PositionOptions): Promise<Posicao | null> {
+/**
+ * Lê a posição do aparelho; null quando a pessoa não autoriza, o aparelho não tem ou demora demais. O tempo-limite é
+ * nosso também: o do navegador não conta a espera do pedido de permissão, e a batida nunca pode ficar presa no GPS.
+ */
+function lerPosicao(opcoes: PositionOptions & { timeout: number }): Promise<Posicao | null> {
   if (!navigator.geolocation) return Promise.resolve(null);
   return new Promise((resolve) => {
+    const limite = window.setTimeout(() => resolve(null), opcoes.timeout + 500);
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({
+      (p) => { window.clearTimeout(limite); resolve({
         latitude: p.coords.latitude,
         longitude: p.coords.longitude,
         precisao: Number.isFinite(p.coords.accuracy) && p.coords.accuracy >= 0 ? Math.min(Math.round(p.coords.accuracy), 100000) : null,
         momento: Date.now(),
-      }),
-      () => resolve(null),
+      }); },
+      () => { window.clearTimeout(limite); resolve(null); },
       opcoes,
     );
   });
@@ -126,7 +130,7 @@ export function PontoPage() {
       }
       return api<Comprovante>("/api/v1/ponto/bater", {
         method: "POST",
-        body: JSON.stringify({ confirmar: aceite, latitude: posicao?.latitude, longitude: posicao?.longitude, precisao: posicao?.precisao }),
+        body: JSON.stringify({ confirmar: aceite, latitude: posicao?.latitude, longitude: posicao?.longitude, precisao: posicao?.precisao ?? undefined }),
       });
     },
     onSuccess: async (resposta) => {

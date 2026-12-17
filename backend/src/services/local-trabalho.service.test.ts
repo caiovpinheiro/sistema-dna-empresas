@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
-import { LocalTrabalhoService } from "./local-trabalho.service.js";
+import { LocalTrabalhoService, exigirLoginDaEmpresa } from "./local-trabalho.service.js";
 import { AppError } from "../lib/errors.js";
 
 /** Banco falso: guarda o SQL de cada chamada e devolve linhas vazias (ou as de `respostas`, pela ordem). */
@@ -46,4 +46,17 @@ test("conferir recusa endereço sem CEP válido nem cidade sem chamar o Google",
   const servico = new LocalTrabalhoService(db, "chave", async () => { chamou = true; return { ponto: null, motivo: null }; });
   await assert.rejects(servico.conferir({ cep: "", logradouro: "", numero: "", cidade: "", uf: "" }), (erro: unknown) => erro instanceof AppError && erro.statusCode === 422);
   assert.equal(chamou, false);
+});
+
+test("conferir separa endereço não achado de falha ao consultar o mapa", async () => {
+  const { db } = bancoFalso();
+  const semChave = new LocalTrabalhoService(db, "", async () => ({ ponto: null, motivo: "GOOGLE_MAPS_API_KEY ausente" }));
+  await assert.rejects(semChave.conferir(endereco), (erro: unknown) => erro instanceof AppError && erro.code === "MAPA_INDISPONIVEL" && erro.statusCode === 422);
+  const rede = new LocalTrabalhoService(db, "chave", async () => ({ ponto: null, motivo: "falha no geocode: fetch failed" }));
+  await assert.rejects(rede.conferir(endereco), (erro: unknown) => erro instanceof AppError && erro.code === "MAPA_INDISPONIVEL");
+});
+
+test("local da empresa toda só pelo login da empresa, nunca por gestor com permissão", () => {
+  assert.doesNotThrow(() => exigirLoginDaEmpresa({ limitado: false }));
+  assert.throws(() => exigirLoginDaEmpresa({ limitado: true }), (erro: unknown) => erro instanceof AppError && erro.statusCode === 403);
 });

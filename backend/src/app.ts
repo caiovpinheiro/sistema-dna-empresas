@@ -17,7 +17,8 @@ import { ipDoPedido, registrarAcesso, registrarUsoDosTermos } from "./lib/regist
 import { TERMO_VERSAO } from "./lib/cadastro-texto.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
-import { LocalTrabalhoService } from "./services/local-trabalho.service.js";
+import { LocalTrabalhoService, exigirLoginDaEmpresa } from "./services/local-trabalho.service.js";
+import { localDaBatida } from "./lib/local-batida.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
 import { RepPService } from "./services/rep-p.service.js";
@@ -80,7 +81,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const portal = new PortalEmpresaService(db);
   const dados = new PortalDadosService(db, { url: config.INTERNO_API_URL, token: config.SERVICE_TOKEN }, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const ponto = new PontoColaboradorService(db);
-  const locais = new LocalTrabalhoService(db, config.GOOGLE_MAPS_API_KEY ?? "");
+  const locais = new LocalTrabalhoService(db, config.GOOGLE_MAPS_API_KEY ?? "", undefined, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const permissoes = new Perm(db);
   const repP = new RepPService(db, config);
   const contestacao = new ContestacaoService(db);
@@ -567,7 +568,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const trocaLocal = z.object({ endereco: enderecoLocal.nullable(), desde: z.string().optional() });
   const localDaPessoa: Guarda = (r, c) => { cadastroDe(r, c); noAlcance(r, c, ["cadastro"]); };
   rotaDoPonto("GET", "/ponto/local", soEmpresa, (_r, c) => locais.atual(c.empresaId, null));
-  rotaDoPonto("PUT", "/ponto/local", soEmpresa, (r, c) => locais.definir(c.empresaId, null, ler(trocaLocal, r.body), c.usuarioId));
+  rotaDoPonto("PUT", "/ponto/local", (_r, c) => exigirLoginDaEmpresa(c.acesso), (r, c) => locais.definir(c.empresaId, null, ler(trocaLocal, r.body), c.usuarioId));
   rotaDoPonto("POST", "/ponto/local/conferir", (_r, c) => qualquer(c, ["cadastro", "empresa"]), (r) => locais.conferir(ler(enderecoLocal, r.body)));
   rotaDoPonto("GET", "/ponto/colaborador/:id/local", localDaPessoa, async (r, c) => locais.atual(c.empresaId, await locais.idColaboradorDe(c.empresaId, idDe(r))));
   rotaDoPonto("PUT", "/ponto/colaborador/:id/local", localDaPessoa, async (r, c) => {
@@ -630,14 +631,16 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   app.post("/api/v1/ponto/bater", async (request) => {
     const body = ler(z.object({
       confirmar: z.boolean().optional(),
-      latitude: z.number().finite().min(-90).max(90).optional(),
-      longitude: z.number().finite().min(-180).max(180).optional(),
-      precisao: z.number().finite().min(0).max(100000).optional(),
+      // Localização nunca recusa a batida (Portaria 671, art. 74): valor estranho vira "sem localização" (localDaBatida).
+      latitude: z.unknown().optional(),
+      longitude: z.unknown().optional(),
+      precisao: z.unknown().optional(),
     }), request.body);
     const dispositivo = String(request.headers["user-agent"] ?? "").slice(0, 100);
+    const local = localDaBatida(body);
     return {
       success: true,
-      data: await ponto.bater(request.pontoColaborador!.sub, body.confirmar === true, body.latitude ?? null, body.longitude ?? null, dispositivo, body.precisao ?? null),
+      data: await ponto.bater(request.pontoColaborador!.sub, body.confirmar === true, local.latitude, local.longitude, dispositivo, local.precisao),
     };
   });
   app.post("/api/v1/ponto/senha", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {

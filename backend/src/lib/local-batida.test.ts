@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classificar, distanciaMetros, lerCoordenada, localDoDia } from "./local-batida.js";
+import { classificar, distanciaMetros, lerCoordenada, localDaBatida, localDoDia } from "./local-batida.js";
 
 test("lerCoordenada aceita texto com vírgula e descarta vazio, 0/0 e fora da faixa", () => {
   assert.deepEqual(lerCoordenada("-23,5505", "-46.6333", "12"), { lat: -23.5505, lng: -46.6333, precisao: 12 });
@@ -56,4 +56,13 @@ test("classificar: dentro, fora, sem local, sem referência e incluída por pedi
   assert.equal(classificar(null, null, true).situacao, "ok");
   const semRef = classificar({ lat: -23.6, lng: -46.7, precisao: null }, null, false);
   assert.deepEqual(semRef, { situacao: "sem_referencia", lat: -23.6, lng: -46.7, distancia: null });
+});
+
+test("localDaBatida nunca recusa a batida: valor nulo, NaN, texto ou fora da faixa viram null", () => {
+  assert.deepEqual(localDaBatida({ latitude: -23.5, longitude: -46.6, precisao: 12.4 }), { latitude: -23.5, longitude: -46.6, precisao: 12 });
+  assert.deepEqual(localDaBatida({ latitude: -23.5, longitude: -46.6, precisao: null }), { latitude: -23.5, longitude: -46.6, precisao: null });
+  assert.deepEqual(localDaBatida({ latitude: 95, longitude: "x", precisao: Number.POSITIVE_INFINITY }), { latitude: null, longitude: null, precisao: null });
+  assert.deepEqual(localDaBatida({ latitude: -23.5, longitude: -46.6, precisao: 500000 }), { latitude: -23.5, longitude: -46.6, precisao: 100000 });
+  assert.deepEqual(localDaBatida({}), { latitude: null, longitude: null, precisao: null });
+  assert.deepEqual(localDaBatida({ latitude: -23.5 }), { latitude: null, longitude: null, precisao: null });
 });

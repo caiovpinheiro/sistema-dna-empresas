@@ -14,6 +14,11 @@ export type LocalAtual = {
 
 type Geocode = typeof localizar;
 
+/** O local da empresa toda muda a referência de todos (inclusive a do próprio gestor): só o login da empresa troca. */
+export function exigirLoginDaEmpresa(acesso: { limitado: boolean }) {
+  if (acesso.limitado) throw new AppError(403, "SEM_PERMISSAO", "Só o login da empresa pode trocar o local de trabalho de todos.");
+}
+
 function hojeSp() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
@@ -24,7 +29,12 @@ function hojeSp() {
  * cima (pessoa → empresa → endereço do cadastro). Nada aqui bloqueia batida: é só referência para o aviso.
  */
 export class LocalTrabalhoService {
-  constructor(private readonly db: Pool, private readonly googleKey: string, private readonly geocode: Geocode = localizar) {}
+  constructor(
+    private readonly db: Pool,
+    private readonly googleKey: string,
+    private readonly geocode: Geocode = localizar,
+    private readonly avisar: (mensagem: string, dados?: Record<string, unknown>) => void = () => undefined,
+  ) {}
 
   /** Todas as trocas da empresa (empresa toda e pessoas), para o relatório escolher o local de cada dia. */
   async historicoDaEmpresa(empresaId: string): Promise<Array<LinhaLocal & { endereco: string | null; criadoPor: string | null }>> {
@@ -98,6 +108,11 @@ export class LocalTrabalhoService {
       throw new AppError(422, "ENDERECO_INCOMPLETO", "Informe o CEP ou o endereço completo (rua, número, cidade e UF).");
     }
     const achado = await this.geocode(this.googleKey, { ...endereco, cep });
+    if (!achado.ponto && achado.motivo && achado.motivo !== "Google não localizou o endereço") {
+      // Sem chave do Google ou falha de rede: o endereço pode estar certo, não adianta a pessoa redigitar.
+      this.avisar("Local de trabalho: não foi possível consultar o mapa", { motivo: achado.motivo });
+      throw new AppError(422, "MAPA_INDISPONIVEL", "Não foi possível consultar o mapa agora. Tente de novo em alguns minutos.");
+    }
     if (!achado.ponto) {
       throw new AppError(422, "LOCAL_NAO_ENCONTRADO", "Não encontramos esse endereço no mapa. Confira a rua, o número e o CEP.");
     }
