@@ -17,6 +17,7 @@ import { ipDoPedido, registrarAcesso, registrarUsoDosTermos } from "./lib/regist
 import { TERMO_VERSAO } from "./lib/cadastro-texto.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
+import { LocalTrabalhoService } from "./services/local-trabalho.service.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
 import { RepPService } from "./services/rep-p.service.js";
@@ -79,6 +80,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const portal = new PortalEmpresaService(db);
   const dados = new PortalDadosService(db, { url: config.INTERNO_API_URL, token: config.SERVICE_TOKEN }, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const ponto = new PontoColaboradorService(db);
+  const locais = new LocalTrabalhoService(db, config.GOOGLE_MAPS_API_KEY ?? "");
   const permissoes = new Perm(db);
   const repP = new RepPService(db, config);
   const contestacao = new ContestacaoService(db);
@@ -551,6 +553,26 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const podeVer = Perm.tem(c.acesso, "ver") && (!alcanceVer || alcanceVer.has(id));
     if (!podeVer) return { ...relatorio, dias: [], periodo: null, periodoAnterior: null, total: null, semPermissaoVer: true };
     return relatorio;
+  });
+  // Local de trabalho (referência da localização da batida): empresa toda só pelo login da empresa; a pessoa, por quem
+  // cadastra o ponto dela. Cada troca vale a partir de uma data.
+  const enderecoLocal = z.object({
+    cep: z.string().trim().max(9),
+    logradouro: z.string().trim().max(255),
+    numero: z.string().trim().max(20),
+    bairro: z.string().trim().max(120).optional(),
+    cidade: z.string().trim().max(120),
+    uf: z.string().trim().max(2),
+  });
+  const trocaLocal = z.object({ endereco: enderecoLocal.nullable(), desde: z.string().optional() });
+  const localDaPessoa: Guarda = (r, c) => { cadastroDe(r, c); noAlcance(r, c, ["cadastro"]); };
+  rotaDoPonto("GET", "/ponto/local", soEmpresa, (_r, c) => locais.atual(c.empresaId, null));
+  rotaDoPonto("PUT", "/ponto/local", soEmpresa, (r, c) => locais.definir(c.empresaId, null, ler(trocaLocal, r.body), c.usuarioId));
+  rotaDoPonto("POST", "/ponto/local/conferir", (_r, c) => qualquer(c, ["cadastro", "empresa"]), (r) => locais.conferir(ler(enderecoLocal, r.body)));
+  rotaDoPonto("GET", "/ponto/colaborador/:id/local", localDaPessoa, async (r, c) => locais.atual(c.empresaId, await locais.idColaboradorDe(c.empresaId, idDe(r))));
+  rotaDoPonto("PUT", "/ponto/colaborador/:id/local", localDaPessoa, async (r, c) => {
+    const idColaborador = await locais.idColaboradorDe(c.empresaId, idDe(r));
+    return locais.definir(c.empresaId, idColaborador, ler(trocaLocal, r.body), c.usuarioId);
   });
   rotaDoPonto("POST", "/colaboradores", (_r, c) => Perm.exigir(c.acesso, "cadastro"), async (r, c) => {
     const salvo = await dados.salvarColaborador(c.usuarioId, c.empresaId, corpo(r.body));
