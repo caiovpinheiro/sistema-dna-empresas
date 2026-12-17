@@ -13,6 +13,9 @@ type Comprovante = { id: number; tipo: "entrada" | "saida"; data: string; hora: 
 
 type Posicao = { latitude: number; longitude: number; precisao: number | null; momento: number };
 
+/** A pessoa tentou bater sem localização: a tela pergunta antes de registrar assim. */
+class SemLocalizacao extends Error {}
+
 type FalhaLocal = "bloqueada" | "indisponivel" | "demorou" | "sem_suporte";
 
 /** O que dizer ao colaborador quando a localização não vem (a batida é registrada do mesmo jeito). */
@@ -109,6 +112,8 @@ export function PontoPage() {
   // Posição do aparelho com a precisão (metros) e quando foi lida; só é usada no momento da batida.
   const [local, setLocal] = useState<Posicao | null>(null);
   const [avisoLocal, setAvisoLocal] = useState("");
+  // Tentou bater sem localização: pergunta se registra assim mesmo.
+  const [perguntarSemLocal, setPerguntarSemLocal] = useState(false);
   const [comprovante, setComprovante] = useState<Comprovante | null>(null);
   const [agora, setAgora] = useState(horaSp);
   const painel = useQuery({
@@ -137,14 +142,16 @@ export function PontoPage() {
     },
   });
   const bater = useMutation({
-    mutationFn: async (aceite: boolean) => {
-      // Posição antiga (tela aberta há tempo): tenta uma nova rapidinho; sem resposta, vai a que tem.
+    mutationFn: async ({ aceite, semLocal }: { aceite: boolean; semLocal: boolean }) => {
+      // Sem posição ou posição antiga (tela aberta há tempo): tenta uma nova; sem resposta, vai a que tem.
       let posicao = local;
       if (!posicao || Date.now() - posicao.momento > 2 * 60 * 1000) {
-        const nova = await lerPosicao({ enableHighAccuracy: true, timeout: 4000, maximumAge: 0 });
+        const nova = await lerPosicao({ enableHighAccuracy: true, timeout: posicao ? 4000 : 8000, maximumAge: 0 });
         if ("posicao" in nova) { posicao = nova.posicao; setLocal(nova.posicao); setAvisoLocal(""); }
         else setAvisoLocal(AVISO_LOCAL[nova.falha]);
       }
+      // Sem localização, avisa antes e deixa a pessoa decidir. Nunca impede a batida (Portaria 671, art. 74).
+      if (!posicao && !semLocal) throw new SemLocalizacao();
       return api<Comprovante>("/api/v1/ponto/bater", {
         method: "POST",
         body: JSON.stringify({ confirmar: aceite, latitude: posicao?.latitude, longitude: posicao?.longitude, precisao: posicao?.precisao ?? undefined }),
@@ -153,11 +160,17 @@ export function PontoPage() {
     onSuccess: async (resposta) => {
       setErro("");
       setConfirmar(false);
+      setPerguntarSemLocal(false);
       setComprovante(resposta.data);
       await queryClient.invalidateQueries({ queryKey: ["sessao-ponto"] });
       await queryClient.invalidateQueries({ queryKey: ["ponto-comprovantes"] });
     },
     onError: (error) => {
+      if (error instanceof SemLocalizacao) {
+        setPerguntarSemLocal(true);
+        setErro("");
+        return;
+      }
       if (error instanceof ApiError && error.code === "CONFIRMAR_PONTO") {
         setConfirmar(true);
         setErro("");
@@ -242,7 +255,7 @@ export function PontoPage() {
         <Card className="grid justify-items-center gap-4 text-center hover:translate-y-0">
           <p className="text-5xl font-bold tabular-nums">{agora}</p>
           {dados.acao === "bloqueado" ? <p className="text-sm font-semibold text-danger">{dados.motivo}</p> : (
-            <form className="grid w-full max-w-xs gap-3" onSubmit={(event) => { event.preventDefault(); setErro(""); bater.mutate(confirmar); }}>
+            <form className="grid w-full max-w-xs gap-3" onSubmit={(event) => { event.preventDefault(); setErro(""); bater.mutate({ aceite: confirmar, semLocal: false }); }}>
               <p className="text-sm font-semibold">{titulo}</p>
               {avisoLocal ? (
                 <div className="grid justify-items-center gap-2 rounded-[12px] bg-app px-3 py-2">
@@ -252,6 +265,15 @@ export function PontoPage() {
                   </Button>
                 </div>
               ) : local ? <p className="text-xs text-success">Localização ativada.</p> : null}
+              {perguntarSemLocal ? (
+                <div className="grid gap-2 rounded-[12px] border border-warning px-3 py-3" role="alert">
+                  <p className="text-sm font-semibold text-warning">Você está sem localização.</p>
+                  <p className="text-xs text-muted">Se registrar assim, a empresa vai ver esta batida como "sem localização". Ative a localização e tente de novo, ou registre mesmo assim.</p>
+                  <Button type="button" variant="secondary" disabled={bater.isPending} onClick={() => bater.mutate({ aceite: confirmar, semLocal: true })}>
+                    Registrar sem localização
+                  </Button>
+                </div>
+              ) : null}
               {confirmar ? <p className="text-sm text-warning">A última batida foi há menos de 5 minutos. Envie de novo para confirmar.</p> : null}
               {erro ? <p className="text-sm text-danger" role="alert">{erro}</p> : null}
               <Button type="submit" className="h-12 rounded-full" disabled={bater.isPending}>{bater.isPending ? "Registrando…" : confirmar ? "Confirmar batida" : `Registrar ${titulo.toLowerCase()}`}</Button>
