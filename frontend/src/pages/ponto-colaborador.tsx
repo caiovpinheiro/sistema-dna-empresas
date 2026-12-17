@@ -13,22 +13,38 @@ type Comprovante = { id: number; tipo: "entrada" | "saida"; data: string; hora: 
 
 type Posicao = { latitude: number; longitude: number; precisao: number | null; momento: number };
 
+type FalhaLocal = "bloqueada" | "indisponivel" | "demorou" | "sem_suporte";
+
+/** O que dizer ao colaborador quando a localização não vem (a batida é registrada do mesmo jeito). */
+const AVISO_LOCAL: Record<FalhaLocal, string> = {
+  bloqueada: "A localização está bloqueada para este site. Clique no ícone ao lado do endereço do site, em Localização escolha Permitir e recarregue a página.",
+  indisponivel: "O aparelho não conseguiu achar sua localização. Confira se a localização está ligada nas configurações do aparelho (no Windows: Configurações > Privacidade e segurança > Localização).",
+  demorou: "A localização está demorando para responder. Toque em Ativar localização para tentar de novo.",
+  sem_suporte: "Este navegador não informa a localização.",
+};
+
 /**
- * Lê a posição do aparelho; null quando a pessoa não autoriza, o aparelho não tem ou demora demais. O tempo-limite é
- * nosso também: o do navegador não conta a espera do pedido de permissão, e a batida nunca pode ficar presa no GPS.
+ * Lê a posição do aparelho e, quando não vem, o motivo. O tempo-limite é nosso também: o do navegador não conta a
+ * espera do pedido de permissão, e a batida nunca pode ficar presa no GPS.
  */
-function lerPosicao(opcoes: PositionOptions & { timeout: number }): Promise<Posicao | null> {
-  if (!navigator.geolocation) return Promise.resolve(null);
+function lerPosicao(opcoes: PositionOptions & { timeout: number }): Promise<{ posicao: Posicao } | { falha: FalhaLocal }> {
+  if (!navigator.geolocation) return Promise.resolve({ falha: "sem_suporte" });
   return new Promise((resolve) => {
-    const limite = window.setTimeout(() => resolve(null), opcoes.timeout + 500);
+    const limite = window.setTimeout(() => resolve({ falha: "demorou" }), opcoes.timeout + 500);
     navigator.geolocation.getCurrentPosition(
-      (p) => { window.clearTimeout(limite); resolve({
-        latitude: p.coords.latitude,
-        longitude: p.coords.longitude,
-        precisao: Number.isFinite(p.coords.accuracy) && p.coords.accuracy >= 0 ? Math.min(Math.round(p.coords.accuracy), 100000) : null,
-        momento: Date.now(),
-      }); },
-      () => { window.clearTimeout(limite); resolve(null); },
+      (p) => {
+        window.clearTimeout(limite);
+        resolve({ posicao: {
+          latitude: p.coords.latitude,
+          longitude: p.coords.longitude,
+          precisao: Number.isFinite(p.coords.accuracy) && p.coords.accuracy >= 0 ? Math.min(Math.round(p.coords.accuracy), 100000) : null,
+          momento: Date.now(),
+        } });
+      },
+      (erro) => {
+        window.clearTimeout(limite);
+        resolve({ falha: erro.code === erro.PERMISSION_DENIED ? "bloqueada" : erro.code === erro.TIMEOUT ? "demorou" : "indisponivel" });
+      },
       opcoes,
     );
   });
@@ -126,7 +142,8 @@ export function PontoPage() {
       let posicao = local;
       if (!posicao || Date.now() - posicao.momento > 2 * 60 * 1000) {
         const nova = await lerPosicao({ enableHighAccuracy: true, timeout: 4000, maximumAge: 0 });
-        if (nova) { posicao = nova; setLocal(nova); }
+        if ("posicao" in nova) { posicao = nova.posicao; setLocal(nova.posicao); setAvisoLocal(""); }
+        else setAvisoLocal(AVISO_LOCAL[nova.falha]);
       }
       return api<Comprovante>("/api/v1/ponto/bater", {
         method: "POST",
@@ -154,16 +171,18 @@ export function PontoPage() {
     const timer = window.setInterval(() => setAgora(horaSp()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (!navigator.geolocation) {
-      setAvisoLocal("Este aparelho não informou a localização.");
-      return;
-    }
-    void lerPosicao({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }).then((posicao) => {
-      if (posicao) setLocal(posicao);
-      else setAvisoLocal("Autorize a localização para a batida ficar completa.");
+  // Pede a localização ao abrir e no botão "Ativar localização" (um toque da pessoa faz o navegador mostrar o pedido,
+  // que às vezes ele esconde quando a página pede sozinha).
+  const [buscandoLocal, setBuscandoLocal] = useState(false);
+  const pedirLocal = (opcoes: PositionOptions & { timeout: number }) => {
+    setBuscandoLocal(true);
+    void lerPosicao(opcoes).then((resultado) => {
+      setBuscandoLocal(false);
+      if ("posicao" in resultado) { setLocal(resultado.posicao); setAvisoLocal(""); }
+      else setAvisoLocal(AVISO_LOCAL[resultado.falha]);
     });
-  }, []);
+  };
+  useEffect(() => { pedirLocal({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }); }, []);
 
   if (painel.isLoading) return <div className="grid min-h-dvh place-items-center bg-app px-4 text-sm text-muted">Carregando relógio…</div>;
   // Desligado há até 48 horas: só baixa os comprovantes das suas marcações (Portaria 671, art. 80).
@@ -225,7 +244,14 @@ export function PontoPage() {
           {dados.acao === "bloqueado" ? <p className="text-sm font-semibold text-danger">{dados.motivo}</p> : (
             <form className="grid w-full max-w-xs gap-3" onSubmit={(event) => { event.preventDefault(); setErro(""); bater.mutate(confirmar); }}>
               <p className="text-sm font-semibold">{titulo}</p>
-              {avisoLocal ? <p className="text-xs text-warning">{avisoLocal}</p> : null}
+              {avisoLocal ? (
+                <div className="grid justify-items-center gap-2 rounded-[12px] bg-app px-3 py-2">
+                  <p className="text-xs text-warning">{avisoLocal} Sem a localização, o ponto é registrado do mesmo jeito.</p>
+                  <Button type="button" variant="secondary" tamanho="sm" disabled={buscandoLocal} onClick={() => pedirLocal({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })}>
+                    <MapPin size={14} /> {buscandoLocal ? "Procurando…" : "Ativar localização"}
+                  </Button>
+                </div>
+              ) : local ? <p className="text-xs text-success">Localização ativada.</p> : null}
               {confirmar ? <p className="text-sm text-warning">A última batida foi há menos de 5 minutos. Envie de novo para confirmar.</p> : null}
               {erro ? <p className="text-sm text-danger" role="alert">{erro}</p> : null}
               <Button type="submit" className="h-12 rounded-full" disabled={bater.isPending}>{bater.isPending ? "Registrando…" : confirmar ? "Confirmar batida" : `Registrar ${titulo.toLowerCase()}`}</Button>

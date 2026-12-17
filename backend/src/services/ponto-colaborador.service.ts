@@ -501,7 +501,7 @@ export class PontoColaboradorService {
       const recente = await this.ultimaBatida(idColaborador, client);
       const minutos = recente ? minutosEntre(recente, agora) : null;
       // Menos de 1 minuto é clique repetido: não grava nem com confirmação. De 1 a 5 minutos, pergunta antes.
-      if (minutos !== null && minutos < 1) throw new AppError(409, "PONTO_REPETIDO", "Seu ponto acabou de ser registrado. Atualize a tela.");
+      if (minutos !== null && minutos < 1) throw new AppError(409, "PONTO_REPETIDO", "Você acabou de registrar uma batida. Espere 1 minuto para registrar a próxima.");
       if (minutos !== null && !confirmar && minutos < 5) {
         throw new AppError(409, "CONFIRMAR_PONTO", "A última batida foi há menos de 5 minutos.");
       }
