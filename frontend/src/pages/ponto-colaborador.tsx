@@ -11,6 +11,25 @@ type Registro = { id: number; data: string; entrada: string | null; saida: strin
 type Painel = { relogio?: number; nome: string; empresa: string; acao: "entrada" | "saida" | "bloqueado"; motivo: string | null; trocarSenha: boolean; saidasPendentes: Array<{ id: number; data: string; entrada: string }>; registros: Registro[] };
 type Comprovante = { id: number; tipo: "entrada" | "saida"; data: string; hora: string; nsr: number };
 
+type Posicao = { latitude: number; longitude: number; precisao: number | null; momento: number };
+
+/** Lê a posição do aparelho; null quando a pessoa não autoriza, o aparelho não tem ou demora demais. */
+function lerPosicao(opcoes: PositionOptions): Promise<Posicao | null> {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({
+        latitude: p.coords.latitude,
+        longitude: p.coords.longitude,
+        precisao: Number.isFinite(p.coords.accuracy) && p.coords.accuracy >= 0 ? Math.min(Math.round(p.coords.accuracy), 100000) : null,
+        momento: Date.now(),
+      }),
+      () => resolve(null),
+      opcoes,
+    );
+  });
+}
+
 export function PontoLoginPage() {
   const [cpf, setCpf] = useState("");
   const [password, setPassword] = useState("");
@@ -67,7 +86,8 @@ export function PontoPage() {
     setParametros(destino ? { tela: destino, ...(batida ? { batida: String(batida) } : {}) } : {});
   const [erro, setErro] = useState("");
   const [confirmar, setConfirmar] = useState(false);
-  const [local, setLocal] = useState<{ latitude: number; longitude: number } | null>(null);
+  // Posição do aparelho com a precisão (metros) e quando foi lida; só é usada no momento da batida.
+  const [local, setLocal] = useState<Posicao | null>(null);
   const [avisoLocal, setAvisoLocal] = useState("");
   const [comprovante, setComprovante] = useState<Comprovante | null>(null);
   const [agora, setAgora] = useState(horaSp);
@@ -97,10 +117,18 @@ export function PontoPage() {
     },
   });
   const bater = useMutation({
-    mutationFn: (aceite: boolean) => api<Comprovante>("/api/v1/ponto/bater", {
-      method: "POST",
-      body: JSON.stringify({ confirmar: aceite, latitude: local?.latitude, longitude: local?.longitude }),
-    }),
+    mutationFn: async (aceite: boolean) => {
+      // Posição antiga (tela aberta há tempo): tenta uma nova rapidinho; sem resposta, vai a que tem.
+      let posicao = local;
+      if (!posicao || Date.now() - posicao.momento > 2 * 60 * 1000) {
+        const nova = await lerPosicao({ enableHighAccuracy: true, timeout: 4000, maximumAge: 0 });
+        if (nova) { posicao = nova; setLocal(nova); }
+      }
+      return api<Comprovante>("/api/v1/ponto/bater", {
+        method: "POST",
+        body: JSON.stringify({ confirmar: aceite, latitude: posicao?.latitude, longitude: posicao?.longitude, precisao: posicao?.precisao }),
+      });
+    },
     onSuccess: async (resposta) => {
       setErro("");
       setConfirmar(false);
@@ -127,10 +155,10 @@ export function PontoPage() {
       setAvisoLocal("Este aparelho não informou a localização.");
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (posicao) => setLocal({ latitude: posicao.coords.latitude, longitude: posicao.coords.longitude }),
-      () => setAvisoLocal("Autorize a localização para a batida ficar completa."),
-    );
+    void lerPosicao({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }).then((posicao) => {
+      if (posicao) setLocal(posicao);
+      else setAvisoLocal("Autorize a localização para a batida ficar completa.");
+    });
   }, []);
 
   if (painel.isLoading) return <div className="grid min-h-dvh place-items-center bg-app px-4 text-sm text-muted">Carregando relógio…</div>;
@@ -200,7 +228,7 @@ export function PontoPage() {
               {/* Aviso ao colaborador (LGPD): a empresa é a controladora e precisa informar a coleta de localização. */}
               <p className="flex items-start justify-center gap-1.5 text-xs text-muted">
                 <MapPin size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Ao registrar o ponto, sua localização no momento da marcação é registrada e enviada à {dados.empresa}. Ela não é acompanhada em nenhum outro momento.</span>
+                <span>Ao registrar o ponto, sua localização no momento da marcação é registrada e enviada à {dados.empresa}. Serve para a empresa conferir o local de trabalho; não é acompanhada em nenhum outro momento.</span>
               </p>
             </form>
           )}
