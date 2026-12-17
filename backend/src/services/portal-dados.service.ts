@@ -9,6 +9,8 @@ import { SENHA_MINIMA, gravarSenha } from "../lib/senha-colaborador.js";
 import { conferirPar, conferirSobreposicao } from "./ponto-colaborador.service.js";
 import { SEDE_DNA, USA_ASAAS, semAcento } from "../lib/empresa-interno.js";
 import { ABRANGENCIAS, dataNoAno, feriadosNacionais, isoDe, type Abrangencia } from "../lib/feriados.js";
+import { classificar, lerCoordenada, localDoDia, type LocalMarcacao } from "../lib/local-batida.js";
+import { LocalTrabalhoService } from "./local-trabalho.service.js";
 
 /**
  * Diurno ou Noturno pelo horário, sem a pessoa escolher. Noturno quando a jornada passa da meia-noite (é assim que o ponto
@@ -225,7 +227,8 @@ function dentroDaTolerancia(batidas: Array<{ entrada: string | null; saida: stri
  * Soma de um período do relatório: horas feitas, previstas, saldo (em minutos, com sinal) e ocorrências.
  * Soma os segundos de verdade de cada dia e só arredonda no fim, para o arredondamento diário não se acumular.
  */
-function resumoDoPeriodo(dias: Array<{ segundosFeitos: number; segundosCarga: number; saldoSegundos: number; segundosNoturnos: number; falta: boolean; incompleta: boolean; atestado: boolean; entrada1: string; alertaAlmoco: string }>) {
+function resumoDoPeriodo(dias: Array<{ segundosFeitos: number; segundosCarga: number; saldoSegundos: number; segundosNoturnos: number; falta: boolean; incompleta: boolean; atestado: boolean; entrada1: string; alertaAlmoco: string; marcacoes: Array<{ localEntrada: LocalMarcacao | null; localSaida: LocalMarcacao | null }> }>) {
+  const locais = dias.flatMap((dia) => dia.marcacoes.flatMap((marcacao) => [marcacao.localEntrada, marcacao.localSaida]));
   const soma = (campo: "segundosFeitos" | "segundosCarga" | "saldoSegundos" | "segundosNoturnos") => paraMinutos(dias.reduce((total, dia) => total + dia[campo], 0));
   return {
     feitos: soma("segundosFeitos"),
@@ -239,6 +242,9 @@ function resumoDoPeriodo(dias: Array<{ segundosFeitos: number; segundosCarga: nu
     atestados: dias.filter((dia) => dia.atestado).length,
     // Dias com o almoço a menos de 1 hora da entrada ou da saída (ver alertaDoAlmoco).
     almocoPerto: dias.filter((dia) => dia.alertaAlmoco).length,
+    // Localização das marcações (só aviso: a batida nunca é barrada por isso).
+    foraDoLocal: locais.filter((local) => local?.situacao === "fora").length,
+    semLocal: locais.filter((local) => local?.situacao === "sem_local").length,
   };
 }
 
@@ -642,6 +648,14 @@ function trechosDaCarga(carga: CargaBase | undefined) {
  * Ordem das batidas no turno da noite: quem entra às 22h e volta do intervalo às 2h tem a batida das 2h depois da das
  * 22h, mesmo ela sendo "menor". Na jornada noturna, horários antes do meio-dia vão para o fim.
  */
+/** Batida lida para o relatório (horários já com o ajuste aprovado) e a localização de cada horário. */
+type BatidaDoRelatorio = {
+  id: string; data: string; entrada: string | null; saida: string | null; horas: string | null; ajustada: boolean;
+  entrada_tratada: boolean; saida_tratada: boolean;
+  lat_entrada: string | null; lng_entrada: string | null; precisao_entrada: number | null;
+  lat_saida: string | null; lng_saida: string | null; precisao_saida: number | null;
+};
+
 function ordenarBatidas<T extends { entrada: string | null }>(batidas: T[], carga: CargaBase | undefined) {
   const noturna = Boolean(carga?.entrada && carga?.saida && carga.entrada.slice(0, 5) > carga.saida.slice(0, 5));
   if (!noturna) return batidas;
@@ -2246,6 +2260,9 @@ export class PortalDadosService {
       for (const linha of historico) if (linha.id === id && linha.desde <= iso) achada = linha.dias;
       return achada;
     };
+    // Local de trabalho de referência para a localização das batidas (histórico por data; ver local-batida.ts).
+    const locais = new LocalTrabalhoService(this.db, "");
+    const [historicoLocal, cadastroLocal] = await Promise.all([locais.historicoDaEmpresa(empresaId), locais.cadastroDaEmpresa(empresaId)]);
     const [banco, pontos, escala, feriados, marcados, cargas, ferias, atestados] = await Promise.all([
       this.db.query<{ id: string; data: string; horas_trabalhadas: string | null; saldo_dia: string | null; saldo_bh: string | null; folga: number | null; carga_horaria: number | null }>(`
         select id_colaborador::text as id, data, horas_trabalhadas, saldo_dia, saldo_bh, folga, carga_horaria
@@ -2254,12 +2271,15 @@ export class PortalDadosService {
       `, [ids, chaves]),
       // Ordem das batidas do dia pelo horário de entrada (uma marcação incluída depois tem id maior, mas pode ser de
       // manhã). Cuidado: "id" aqui é o apelido do colaborador.
-      this.db.query<{ id: string; data: string; entrada: string | null; saida: string | null; horas: string | null; ajustada: boolean }>(`
+      this.db.query<BatidaDoRelatorio>(`
         select t.id_colaborador::text as id, t.data,
                coalesce(nullif(btrim(t.entrada_editado), ''), t.entrada) as entrada,
                coalesce(nullif(btrim(t.saida_editado), ''), t.saida) as saida,
                t.horas_trabalhadas as horas,
-               (coalesce(t.tratado_entrada, 0) = 1 or coalesce(t.tratado_saida, 0) = 1) as ajustada
+               (coalesce(t.tratado_entrada, 0) = 1 or coalesce(t.tratado_saida, 0) = 1) as ajustada,
+               coalesce(t.tratado_entrada, 0) = 1 as entrada_tratada, coalesce(t.tratado_saida, 0) = 1 as saida_tratada,
+               t.latitude_entrada::text as lat_entrada, t.longitude_entrada::text as lng_entrada, t.precisao_entrada as precisao_entrada,
+               t.latitude_saida::text as lat_saida, t.longitude_saida::text as lng_saida, t.precisao_saida as precisao_saida
         from dna_work.tabela_ponto t
         where t.id_colaborador::text = any($1) and t.data = any($2::text[]) and coalesce(t.excluido, 0) = 0
         order by t.data, coalesce(nullif(btrim(t.entrada_editado), ''), t.entrada), t.id
@@ -2292,7 +2312,7 @@ export class PortalDadosService {
     const comAtestado = new Set(atestados.rows.map((linha) => `${linha.id}|${linha.data}`));
     const chave2 = (id: string, data: string) => `${id}|${data}`;
     const porBanco = new Map(banco.rows.map((linha) => [chave2(linha.id, linha.data), linha]));
-    const porPonto = new Map<string, Array<{ entrada: string | null; saida: string | null; horas: string | null; ajustada: boolean }>>();
+    const porPonto = new Map<string, BatidaDoRelatorio[]>();
     for (const ponto of pontos.rows) {
       const lista = porPonto.get(chave2(ponto.id, ponto.data)) ?? [];
       lista.push(ponto);
@@ -2327,6 +2347,14 @@ export class PortalDadosService {
       const idCarga = marca?.id_carga_horaria || (!foto && trabalha ? semana?.[`${campo}_carga`] : null) || (!foto && hora?.carga_horaria ? String(hora.carga_horaria) : null);
       const carga = idCarga && idCarga !== "0" ? porCarga.get(idCarga) : foto?.trabalha ? foto.carga ?? undefined : undefined;
       const batidas = ordenarBatidas(porPonto.get(chave2(id, chave)) ?? [], carga);
+      const referencia = localDoDia(historicoLocal, id, iso, cadastroLocal);
+      const marcacoes = batidas.map((batida) => ({
+        entrada: batida.entrada ?? "",
+        saida: batida.saida ?? "",
+        ajustada: batida.ajustada,
+        localEntrada: batida.entrada ? classificar(lerCoordenada(batida.lat_entrada, batida.lng_entrada, batida.precisao_entrada), referencia, batida.entrada_tratada) : null,
+        localSaida: batida.saida ? classificar(lerCoordenada(batida.lat_saida, batida.lng_saida, batida.precisao_saida), referencia, batida.saida_tratada) : null,
+      }));
       const deFerias = emFerias(id, chave);
       const atestado = comAtestado.has(`${id}|${chave}`);
       const contaCarga = !(deFerias || atestado || feriado.has(chave) || !trabalha);
@@ -2391,7 +2419,8 @@ export class PortalDadosService {
         entrada2: segundaBatida?.entrada ?? "",
         saida2: segundaBatida?.saida ?? "",
         // Todas as marcações do dia, na ordem (o espelho precisa mostrar todas: Portaria 671/2021).
-        marcacoes: batidas.map((batida) => ({ entrada: batida.entrada ?? "", saida: batida.saida ?? "", ajustada: batida.ajustada })),
+        marcacoes,
+        foraDoLocal: marcacoes.some((marcacao) => marcacao.localEntrada?.situacao === "fora" || marcacao.localSaida?.situacao === "fora"),
         noturno: segundosNoturnosDia ? relogio(paraMinutos(segundosNoturnosDia)) : "",
         total: relogio(minutosFeitos),
         carga: relogio(minutosCarga),
