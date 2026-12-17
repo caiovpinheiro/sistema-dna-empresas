@@ -478,7 +478,7 @@ export class PontoColaboradorService {
     }
   }
 
-  async bater(idColaborador: string, confirmar: boolean, latitude: number | null, longitude: number | null, dispositivo: string) {
+  async bater(idColaborador: string, confirmar: boolean, latitude: number | null, longitude: number | null, dispositivo: string, precisao: number | null = null) {
     const pessoa = await this.pessoa(idColaborador);
     // A marcação é do próprio trabalhador (Portaria 671): com a senha que a empresa criou ou redefiniu, ainda não.
     if (Number(pessoa.atualiza_senha) === 1) {
@@ -508,15 +508,15 @@ export class PontoColaboradorService {
       const carga = decisao.tipo !== "entrada" ? null : decisao.data === hojeLegado ? cargaHoje : await this.cargaDoDia(idColaborador, decisao.data);
       const nsr = await proximoNsr(client, pessoa.id_empresa, agora.iso);
       await this.gravarAfd(client, pessoa, nsr, agora);
-      const coords = { latitude, longitude, dispositivo: dispositivo.slice(0, 100) };
+      const coords = { latitude, longitude, dispositivo: dispositivo.slice(0, 100), precisao: precisao === null ? null : Math.round(precisao) };
       if (decisao.tipo === "entrada") {
         const id = await proximoId(client, "tabela_ponto");
         await client.query(`
           insert into dna_work.tabela_ponto
             (id, id_colaborador, data, entrada, entrada_editado, data_entrada, nsf_entrada,
-             latitude_entrada, longitude_entrada, dispositivo_entrada, id_carga)
-          values ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10)
-        `, [id, idColaborador, decisao.data, agora.hora, agora.legado, nsr, texto(coords.latitude), texto(coords.longitude), coords.dispositivo, carga && carga.length <= 10 ? carga : null]);
+             latitude_entrada, longitude_entrada, dispositivo_entrada, id_carga, precisao_entrada)
+          values ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11)
+        `, [id, idColaborador, decisao.data, agora.hora, agora.legado, nsr, texto(coords.latitude), texto(coords.longitude), coords.dispositivo, carga && carga.length <= 10 ? carga : null, coords.precisao]);
         await client.query("commit");
         return { id, tipo: "entrada" as const, data: dataBr(decisao.data), hora: agora.hora, nsr };
       }
@@ -524,11 +524,11 @@ export class PontoColaboradorService {
         update dna_work.tabela_ponto
         set saida = $2, saida_editado = $2, data_saida = $3, nsf_saida = $4,
             latitude_saida = $5, longitude_saida = $6, dispositivo_saida = $7,
-            horas_trabalhadas = $8
+            horas_trabalhadas = $8, precisao_saida = $10
         where id = $1 and id_colaborador = $9 and (saida is null or saida = '')
       `, [
         decisao.id, agora.hora, agora.legado, nsr, texto(coords.latitude), texto(coords.longitude),
-        Buffer.from(coords.dispositivo, "utf8"), horasEntre(decisao.entrada, agora.hora), idColaborador,
+        Buffer.from(coords.dispositivo, "utf8"), horasEntre(decisao.entrada, agora.hora), idColaborador, coords.precisao,
       ]);
       if (!saida.rowCount) throw new AppError(409, "PONTO_JA_FECHADO", "Essa saída já foi registrada. Atualize a tela.");
       await client.query("commit");

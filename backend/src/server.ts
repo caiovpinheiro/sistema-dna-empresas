@@ -88,6 +88,23 @@ try {
   // Pedido respondido por um colaborador com permissão (pelo app do ponto): guarda quem foi, além do login da empresa.
   await db.query("alter table dna_work.ponto_inclusao add column if not exists id_gestor character varying");
   await db.query("alter table dna_work.justificativa add column if not exists id_gestor character varying");
+  // Localização da batida: precisão do GPS (metros) e local de trabalho com histórico por data (empresa toda ou pessoa).
+  await db.query("alter table dna_work.tabela_ponto add column if not exists precisao_entrada integer");
+  await db.query("alter table dna_work.tabela_ponto add column if not exists precisao_saida integer");
+  await db.query(`
+    create table if not exists dna_work.ponto_local_trabalho (
+      id serial primary key,
+      id_empresa character varying not null,
+      id_colaborador character varying,
+      desde character varying(10) not null,
+      endereco text,
+      lat double precision,
+      lng double precision,
+      criado_em timestamptz not null default now(),
+      criado_por character varying
+    )
+  `);
+  await db.query("create index if not exists ponto_local_trabalho_empresa on dna_work.ponto_local_trabalho (id_empresa, desde)");
   await db.query(`
     create table if not exists dna_work.cadastro_empresa_aceite (
       id uuid primary key,

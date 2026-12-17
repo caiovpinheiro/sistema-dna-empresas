@@ -610,11 +610,12 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
       confirmar: z.boolean().optional(),
       latitude: z.number().finite().min(-90).max(90).optional(),
       longitude: z.number().finite().min(-180).max(180).optional(),
+      precisao: z.number().finite().min(0).max(100000).optional(),
     }), request.body);
     const dispositivo = String(request.headers["user-agent"] ?? "").slice(0, 100);
     return {
       success: true,
-      data: await ponto.bater(request.pontoColaborador!.sub, body.confirmar === true, body.latitude ?? null, body.longitude ?? null, dispositivo),
+      data: await ponto.bater(request.pontoColaborador!.sub, body.confirmar === true, body.latitude ?? null, body.longitude ?? null, dispositivo, body.precisao ?? null),
     };
   });
   app.post("/api/v1/ponto/senha", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
