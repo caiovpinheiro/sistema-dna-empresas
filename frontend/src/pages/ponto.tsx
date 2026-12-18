@@ -6,7 +6,7 @@ import { ArrowLeft, FileDown, Plus, Search, Trash2 } from "lucide-react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { Saldo, horasMin } from "./relatorio-ponto";
 import { ApiError, api, baixar, ehGestaoDoPonto } from "../lib/api";
-import { useAcesso } from "../lib/acesso";
+import { useAcesso, useEmpresasDoLogin } from "../lib/acesso";
 import { dataBr } from "../lib/formato";
 import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Input, Resumo, Select, Skeleton, botao, cn } from "../components/ui";
 import { CampoBusca, Consulta, TabelaLinhas } from "./consultas";
@@ -122,9 +122,14 @@ export function ColaboradorNovo({ aoFechar, iniciais, reativar = false }: { aoFe
   // A modalidade (estágio ou CLT) vem da jornada escolhida. Só entram jornadas completas: horário em todos os dias de
   // trabalho e modalidade definida (as escalas antigas precisam ser completadas antes).
   const completas = (jornadas.data?.data ?? []).filter((jornada) => jornada.completa && jornada.modalidade);
-  const opcoes = completas.map((jornada) => ({ valor: String(jornada.id), rotulo: `${jornada.nome} (${nomeModalidade(jornada.modalidade)}) · ${jornada.resumo}` }));
+  // Grupo de empresas: pergunta em qual empresa a pessoa entra, e a jornada é uma das daquela empresa.
+  const { empresas, ativa, grupo } = useEmpresasDoLogin();
+  const opcoes = (valores: Record<string, string>) => completas
+    .filter((jornada) => !grupo || !jornada.empresaId || jornada.empresaId === (valores.empresaId || ativa))
+    .map((jornada) => ({ valor: String(jornada.id), rotulo: `${jornada.nome} (${nomeModalidade(jornada.modalidade)}) · ${jornada.resumo}` }));
   const semJornada = !jornadas.isLoading && !completas.length;
-  return <Formulario aoFechar={aoFechar} iniciais={iniciais} extra={reativar ? { reativar: "1" } : {}} titulo="Cadastrar colaborador" destino="/api/v1/empresa/colaboradores" voltar="/colaboradores"
+  const campoEmpresa: CampoFormulario[] = grupo ? [["empresaId", "Empresa", "select", empresas.map((empresa) => ({ valor: empresa.id, rotulo: empresa.nome }))]] : [];
+  return <Formulario aoFechar={aoFechar} iniciais={grupo ? { empresaId: ativa, ...iniciais } : iniciais} semSelecione={["empresaId"]} extra={reativar ? { reativar: "1" } : {}} titulo="Cadastrar colaborador" destino="/api/v1/empresa/colaboradores" voltar="/colaboradores"
     aviso={semJornada ? (
       <Alerta tom="aviso">
         A empresa ainda não tem jornada de trabalho. <RouterLink className="font-bold underline" to="/jornadas?novo=1" onClick={aoFechar}>Cadastre uma jornada</RouterLink> com os dias e horários e volte aqui.
@@ -137,6 +142,7 @@ export function ColaboradorNovo({ aoFechar, iniciais, reativar = false }: { aoFe
       senha: "Senha provisória para o app do ponto (mínimo 6 caracteres). A pessoa entra com o CPF e essa senha e cria a dela no primeiro acesso.",
     }}
     campos={[
+      ...campoEmpresa,
       ["nome", "Nome", "text"], ["cpf", "CPF", "text"], ["email", "E-mail", "email"], ["celular", "Celular", "text"],
       ["cargo", "Cargo", "text"], ["departamento", "Departamento", "text"],
       ["inicio", "Início", "date"],

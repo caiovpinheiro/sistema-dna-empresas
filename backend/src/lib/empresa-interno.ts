@@ -35,6 +35,21 @@ export function enderecoParaGeocode(partes: Endereco) {
   return rua && cidadeUf ? `${trechos.join(", ")}, Brasil` : "";
 }
 
+type ResultadoDoGoogle = { types?: string[]; address_components?: Array<{ short_name?: string; types?: string[] }> };
+
+/**
+ * O Google sempre devolve algo: endereço inventado vira o centro do Brasil (-14.23, -51.92) ou o meio de um estado. Isso
+ * não serve de localização (a triagem mediria distância errada): só vale resultado mais preciso que cidade (rua, CEP, bairro) e, com a UF
+ * informada, dentro dela.
+ */
+export function resultadoDoGoogleServe(resultado: ResultadoDoGoogle, uf: string) {
+  const tipos = resultado.types ?? [];
+  const amplos = ["country", "administrative_area_level_1", "administrative_area_level_2", "locality", "colloquial_area"];
+  if (tipos.some((tipo) => amplos.includes(tipo))) return false;
+  const estado = resultado.address_components?.find((parte) => parte.types?.includes("administrative_area_level_1"))?.short_name;
+  return !uf.trim() || !estado || estado.toUpperCase() === uf.trim().toUpperCase();
+}
+
 /**
  * Latitude e longitude pelo endereço completo; sem resultado, pelo CEP. Null quando o Google não acha.
  * Cópia de geocodeEndereco (sistema-dna-v1/backend/src/lib/empresa-endereco.ts). A chave só é usada no servidor.
@@ -51,9 +66,12 @@ export async function geocodeEndereco(apiKey: string, cep: string, endereco?: En
     const timer = setTimeout(() => controle.abort(), 8000);
     try {
       const response = await fetch(url, { signal: controle.signal });
-      const body = await response.json() as { status?: string; results?: Array<{ geometry?: { location?: Ponto } }> };
-      const location = body.results?.[0]?.geometry?.location;
-      if (response.ok && location && body.status === "OK") return { lat: location.lat, lng: location.lng };
+      const body = await response.json() as { status?: string; results?: Array<ResultadoDoGoogle & { geometry?: { location?: Ponto } }> };
+      const resultado = body.results?.[0];
+      const location = resultado?.geometry?.location;
+      if (response.ok && location && body.status === "OK" && resultadoDoGoogleServe(resultado, endereco?.uf ?? "")) {
+        return { lat: location.lat, lng: location.lng };
+      }
     } finally {
       clearTimeout(timer);
     }

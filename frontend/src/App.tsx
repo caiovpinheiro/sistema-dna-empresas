@@ -16,6 +16,7 @@ import { SolicitacoesPonto } from "./pages/solicitacoes-ponto";
 import { FeriadosPage } from "./pages/feriados";
 import { PermissoesColaborador, PermissoesPontoLista } from "./pages/permissoes-ponto";
 import { GestaoPonto } from "./pages/gestao-ponto";
+import { EmpresasDoGrupo } from "./pages/empresas-grupo";
 import { Alerta, Avatar, Button, CabecalhoPagina, Card, Empty, Field, Input, Skeleton, botao } from "./components/ui";
 import { CartaoAcesso, ConfirmacaoAcesso, FundoLiquido, tempoConfirmacao } from "./components/fundo-liquido";
 import { DnaWorkLogo } from "./components/dna-work-logo";
@@ -226,7 +227,7 @@ function Portal({ sessao }: { sessao: Sessao }) {
           {pathname === "/usuarios" ? <div className="mt-8"><PermissoesPontoLista /></div> : null}
           {pathname.startsWith("/usuarios/colaborador/") ? <PermissoesColaborador id={decodeURIComponent(pathname.slice("/usuarios/colaborador/".length))} /> : null}
           {pathname === "/usuarios/novo" ? <Navigate to="/usuarios" replace /> : null}
-          {pathname === "/empresa/filial" ? <Formulario titulo="Cadastrar filial" destino="/api/v1/empresa/filiais" voltar="/empresa" campos={[["nome", "Nome", "text"], ["cnpj", "CNPJ", "text"], ["email", "E-mail", "email"], ["cidade", "Cidade", "text"]]} /> : null}
+          {pathname === "/empresa/filial" ? <Navigate to="/empresa?nova=1" replace /> : null}
           {pathname === "/empresa" ? <EmpresaDados /> : null}
           {pathname === "/senha" ? <AlterarSenhaPage /> : null}
           {pathname === "/faturas" ? <Faturas /> : null}
@@ -532,7 +533,7 @@ function TelaCentral({ children }: { children: ReactNode }) {
 }
 
 function EmpresaDados() {
-  const dados = useQuery({ queryKey: ["empresa-dados"], queryFn: () => api<{ nome: string; razao_social: string | null; cnpj: string | null; email: string | null; telefone: string | null; cidade: string | null; uf: string | null; responsavel: string | null; filiais: Array<{ nome: string; cnpj: string | null; cidade: string | null }> }>("/api/v1/empresa/empresa") });
+  const dados = useQuery({ queryKey: ["empresa-dados"], queryFn: () => api<{ nome: string; razao_social: string | null; cnpj: string | null; email: string | null; telefone: string | null; cidade: string | null; uf: string | null; responsavel: string | null }>("/api/v1/empresa/empresa") });
   const empresa = dados.data?.data;
   const campos: Array<[string, string | null | undefined]> = [
     ["Razão social", empresa?.razao_social], ["CNPJ", empresa?.cnpj], ["Cidade", [empresa?.cidade, empresa?.uf].filter(Boolean).join("/")],
@@ -540,7 +541,7 @@ function EmpresaDados() {
   ];
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-      <CabecalhoPagina titulo={empresa?.nome || "Empresa"} descricao="Dados cadastrais da empresa e das filiais." acoes={<Link to="/empresa/filial" className={botao("primary", "botao")}><Plus size={16} /> Cadastrar filial</Link>} />
+      <CabecalhoPagina titulo={empresa?.nome || "Empresa"} descricao="Dados cadastrais da empresa ativa e as outras empresas do seu grupo." />
       {dados.isLoading ? <Skeleton className="h-40" /> : null}
       {dados.isError ? <Alerta>{dados.error instanceof ApiError ? dados.error.message : "Não foi possível carregar os dados da empresa."}</Alerta> : null}
       {empresa ? (
@@ -549,32 +550,13 @@ function EmpresaDados() {
             {campos.map(([rotulo, valor]) => (
               <div key={rotulo} className="border-b border-line px-4 py-3">
                 <dt className="text-xs font-medium text-muted">{rotulo}</dt>
-                <dd className="mt-0.5 truncate text-sm font-semibold text-ink">{valor || "—"}</dd>
+                <dd className="mt-0.5 break-words text-sm font-semibold text-ink">{valor || "—"}</dd>
               </div>
             ))}
           </dl>
         </Card>
       ) : null}
-      {empresa ? (
-        <section className="grid gap-3">
-          <h2 className="text-base font-bold text-ink">Filiais</h2>
-          {empresa.filiais.length ? (
-            <Card className="p-0">
-              <ul className="divide-y divide-line">
-                {empresa.filiais.map((filial) => (
-                  <li key={`${filial.nome}-${filial.cnpj}`} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] bg-sunken text-muted"><Building2 size={16} /></span>
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-ink">{filial.nome}</p>
-                      <p className="text-xs text-muted">{[filial.cnpj, filial.cidade].filter(Boolean).join(" · ") || "Sem CNPJ e cidade"}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : <Empty titulo="Nenhuma filial cadastrada" texto="Cadastre as filiais para separar colaboradores e vagas por unidade." />}
-        </section>
-      ) : null}
+      <EmpresasDoGrupo />
     </div>
   );
 }
@@ -751,7 +733,7 @@ const TITULOS: Array<[RegExp, string]> = [
   [/^\/relatorios\/seguro/, "Seguro de vida"],
   [/^\/relatorios\/calendario/, "Calendário"],
   [/^\/holerite/, "Holerites"],
-  [/^\/empresa\/filial$/, "Cadastrar filial"],
+  [/^\/empresa\/filial$/, "Cadastrar empresa"],
   [/^\/empresa/, "Empresa"],
   [/^\/usuarios/, "Usuários"],
 ];

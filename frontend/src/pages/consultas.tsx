@@ -9,7 +9,7 @@ import { Alerta, Badge, Button, CabecalhoPagina, Card, CardTitulo, Empty, Field,
 
 type Linha = Record<string, string | number | null>;
 export type Acesso = { href: string; label: string };
-export type VagaLinha = { id: string; codigo: string | null; cargo: string | null; contrato: string | null; vagas: number | string | null; salario: string | null; cidade: string | null; periodo: string | null; situacao: string; dataabertura: string | null; aceita_medio?: boolean | null };
+export type VagaLinha = { id: string; codigo: string | null; cargo: string | null; contrato: string | null; vagas: number | string | null; salario: string | null; cidade: string | null; periodo: string | null; situacao: string; dataabertura: string | null; aceita_medio?: boolean | null; empresa?: string };
 type PainelDados = { empresa: string; cnpj: string; colaboradoresAtivos: number; vagasAbertas: number; contratos: number; batidasMes: number; pontoAtivo: boolean; responsavelPonto?: { nome: string } | null };
 
 const ICONES: Record<string, LucideIcon> = {
@@ -282,7 +282,7 @@ export function Consulta({ titulo, descricao, caminho, colunas, linkNome, linkCo
 }
 
 /** Tabela no computador e cartões no celular, com as mesmas informações. */
-export function TabelaLinhas({ linhas, colunas, linkNome, linkColuna = "nome", acao }: {
+export function TabelaLinhas({ linhas, colunas: colunasRecebidas, linkNome, linkColuna = "nome", acao }: {
   linhas: Array<Record<string, string | number | null>>;
   colunas: Array<{ chave: string; titulo: string }>;
   linkNome?: (linha: Record<string, string | number | null>) => string | null;
@@ -290,6 +290,12 @@ export function TabelaLinhas({ linhas, colunas, linkNome, linkColuna = "nome", a
   /** Botões no fim de cada linha (ex.: apagar). */
   acao?: (linha: Record<string, string | number | null>) => ReactNode;
 }) {
+  // Grupo de empresas: a lista vem de todas e cada linha diz de qual empresa é (coluna logo após o nome).
+  if (linhas.some((linha) => linha.empresa) && !colunasRecebidas.some((coluna) => coluna.chave === "empresa")) {
+    const posicao = Math.max(colunasRecebidas.findIndex((coluna) => coluna.chave === linkColuna), 0) + 1;
+    colunasRecebidas = [...colunasRecebidas.slice(0, posicao), { chave: "empresa", titulo: "Empresa" }, ...colunasRecebidas.slice(posicao)];
+  }
+  const colunas = colunasRecebidas;
   const [principal, ...resto] = [colunas.find((coluna) => coluna.chave === linkColuna) ?? colunas[0], ...colunas.filter((coluna) => coluna.chave !== linkColuna)];
   return (
     <Card className="p-0">
@@ -346,7 +352,7 @@ export function Faturas() {
   const [situacao, setSituacao] = useState<"aberta" | "paga" | "todas" | "contestacoes">("aberta");
   const lista = useQuery({
     queryKey: ["faturas-empresa", situacao],
-    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean; contestacao?: string | null; notas?: NotaDaFatura[] }>>(`/api/v1/empresa/faturas?situacao=${situacao === "contestacoes" ? "todas" : situacao}`),
+    queryFn: () => api<Array<{ id: string; valor: string | null; vencimento: string | null; pagamento: string | null; link: string | null; situacao: string; competencia: string | null; relatorio?: boolean; contestacao?: string | null; notas?: NotaDaFatura[]; empresa?: string }>>(`/api/v1/empresa/faturas?situacao=${situacao === "contestacoes" ? "todas" : situacao}`),
     enabled: situacao !== "contestacoes",
   });
   const linhas = lista.data?.data ?? [];
@@ -366,6 +372,7 @@ export function Faturas() {
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[16px] bg-orange-50 text-link"><Wallet size={18} /></span>
                 <div className="min-w-0 flex-1">
                   <Link to={`/faturas/${linha.id}`} className="block truncate font-semibold text-ink hover:text-link">{linha.competencia || "Fatura"}</Link>
+                  {linha.empresa ? <p className="truncate text-xs font-semibold text-muted">{linha.empresa}</p> : null}
                   <p className="text-xs text-muted">{linha.situacao === "Em conferência" ? "Confira o relatório. O boleto vem depois." : <>Vencimento {dataBr(linha.vencimento)}{linha.pagamento ? ` · Pago em ${dataBr(linha.pagamento)}` : ""}</>}</p>
                 </div>
                 <p className="text-base font-bold tabular-nums text-ink">{linha.valor ? dinheiro(linha.valor) : "—"}</p>

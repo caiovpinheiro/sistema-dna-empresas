@@ -9,7 +9,7 @@ import type { PermissaoPonto } from "../lib/acesso";
 import { CampoBusca } from "./consultas";
 
 type Regra = { ativa: boolean; todos: boolean; ids: string[] };
-type Colaborador = { id_candidato: string; nome: string; cargo: string | null; departamento: string | null; ativo: boolean };
+type Colaborador = { id_candidato: string; nome: string; empresa?: string; cargo: string | null; departamento: string | null; ativo: boolean };
 type Configuracao = {
   colaborador: Colaborador;
   permissoes: Record<PermissaoPonto, Regra>;
@@ -50,7 +50,7 @@ export function PermissoesPontoLista() {
                 <Link to={`/usuarios/colaborador/${encodeURIComponent(linha.id_candidato)}`} className="flex flex-wrap items-center gap-3 px-3 py-2.5 transition hover:bg-hover">
                   <span className="grid min-w-0 flex-1">
                     <span className="truncate text-sm font-semibold text-link">{linha.nome}</span>
-                    <span className="truncate text-xs text-muted">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
+                    <span className="truncate text-xs text-muted">{[linha.empresa, linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {linha.ativo ? null : <Badge value="Desligado">Desligado</Badge>}
@@ -215,7 +215,7 @@ function EscolherColaboradores({ colaboradores, escolhidos, aoMudar }: { colabor
               <input type="checkbox" className="h-4 w-4 accent-[var(--text)]" checked={marcados.has(linha.id_candidato)} onChange={() => trocar(linha.id_candidato)} />
               <span className="grid min-w-0 flex-1">
                 <span className="truncate text-sm font-semibold text-ink">{linha.nome}</span>
-                <span className="truncate text-xs text-muted">{[linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
+                <span className="truncate text-xs text-muted">{[linha.empresa, linha.cargo, linha.departamento].filter(Boolean).join(" · ") || "Sem cargo"}</span>
               </span>
               {linha.ativo ? null : <Badge value="Desligado">Desligado</Badge>}
             </label>

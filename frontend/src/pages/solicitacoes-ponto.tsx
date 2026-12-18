@@ -9,7 +9,7 @@ import { Alerta, Badge, Button, CabecalhoPagina, Card, Empty, Field, Resumo, Ske
 import { CampoBusca } from "./consultas";
 
 type Pedido = {
-  origem: "ajuste" | "inclusao"; id: number; id_candidato: string; nome: string; data: string; tipo: string;
+  origem: "ajuste" | "inclusao"; id: number; id_candidato: string; nome: string; empresa?: string; data: string; tipo: string;
   registrado: string; atual: string; pedido: string; motivo: string; situacao: "Pendente" | "Aprovada" | "Recusada"; resposta: string;
 };
 
@@ -59,6 +59,7 @@ export function SolicitacoesPonto() {
                   <div className="grid gap-1 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link to={`/ponto/colaborador/${pedido.id_candidato}`} className="font-semibold text-link hover:underline">{pedido.nome}</Link>
+                      {pedido.empresa ? <span className="text-xs text-muted">{pedido.empresa}</span> : null}
                       <Badge value={pedido.situacao.toLowerCase()}>{pedido.situacao}</Badge>
                     </div>
                     {pedido.origem === "inclusao" ? (

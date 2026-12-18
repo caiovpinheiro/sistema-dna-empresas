@@ -3,6 +3,7 @@ import { ArrowLeft, Briefcase, Check, ChevronRight, GraduationCap, MapPin, Plus,
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api } from "../lib/api";
+import { useEmpresasDoLogin } from "../lib/acesso";
 import { dataBr, dinheiro, haQuantoTempo } from "../lib/formato";
 import { Alerta, Badge, Bloco, Button, CabecalhoPagina, Card, Empty, Field, FiltroChips, Input, Select, Skeleton, Textarea, botao, chave, cn } from "../components/ui";
 import { CampoBusca, type VagaLinha } from "./consultas";
@@ -101,7 +102,7 @@ export function VagasPage({ tipos }: { tipos: TipoVaga[] }) {
                   <tr key={vaga.id}>
                     <td className="max-w-72">
                       <Link className="block truncate" to={`/vagas/${vaga.id}`}>{vaga.cargo || "Vaga"}</Link>
-                      <p className="text-xs text-muted">{[codigoCurto(vaga.codigo) ? `Código ${vaga.codigo}` : null, vaga.aceita_medio ? "Aceita ensino médio" : null].filter(Boolean).join(" · ")}</p>
+                      <p className="text-xs text-muted">{[vaga.empresa, codigoCurto(vaga.codigo) ? `Código ${vaga.codigo}` : null, vaga.aceita_medio ? "Aceita ensino médio" : null].filter(Boolean).join(" · ")}</p>
                     </td>
                     <td>{vaga.contrato ? <Badge value={vaga.contrato}>{vaga.contrato}</Badge> : <span className="text-subtle">—</span>}</td>
                     <td className="text-center tabular-nums">{vaga.vagas ?? "—"}</td>
@@ -125,7 +126,7 @@ export function VagasPage({ tipos }: { tipos: TipoVaga[] }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-link">{vaga.cargo || "Vaga"}</p>
-                      <p className="flex items-center gap-1 text-xs text-muted"><MapPin size={12} /> {vaga.cidade || "Cidade não informada"}</p>
+                      <p className="flex items-center gap-1 text-xs text-muted"><MapPin size={12} /> {[vaga.empresa, vaga.cidade || "Cidade não informada"].filter(Boolean).join(" · ")}</p>
                     </div>
                     <Badge value={vaga.situacao}>{vaga.situacao}</Badge>
                   </div>
@@ -201,6 +202,9 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
   const [erro, setErro] = useState("");
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [criada, setCriada] = useState<{ id: string; cargo: string; codigo: string | null } | null>(null);
+  // Grupo de empresas: a vaga abre na empresa escolhida (começa na que está ativa).
+  const { empresas, ativa, grupo } = useEmpresasDoLogin();
+  const [empresaId, setEmpresaId] = useState("");
   const navigate = useNavigate();
   const client = useQueryClient();
   const info = TIPOS[tipo];
@@ -216,7 +220,7 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
     setCampos({});
   };
   const salvar = useMutation({
-    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...valores, escala: undefined, modelo: undefined, combinar: undefined, ...(valores.combinar.ativo ? corpoACombinar(valores.escala, valores.combinar) : corpoDosDias(valores.escala)) }) }),
+    mutationFn: () => api<{ id: string; codigo: string | null }>("/api/v1/empresa/vagas", { method: "POST", body: JSON.stringify({ tipo, ...(grupo ? { empresaId: empresaId || ativa } : {}), ...valores, escala: undefined, modelo: undefined, combinar: undefined, ...(valores.combinar.ativo ? corpoACombinar(valores.escala, valores.combinar) : corpoDosDias(valores.escala)) }) }),
     onSuccess: async (resposta) => {
       await client.invalidateQueries();
       setCriada({ id: resposta.data.id, cargo: valores.cargo.trim(), codigo: resposta.data.codigo });
@@ -333,6 +337,13 @@ export function VagaNova({ tipo: tipoInicial, tipos }: { tipo: string; tipos: Ti
 
           <Bloco numero={2} titulo="Sobre a vaga" texto="Cargo, quantas pessoas e quanto a vaga paga." feito={valores.cargo.trim().length >= 2 && Boolean(valores.salario.trim())}>
             <div className="grid gap-3 sm:grid-cols-6">
+              {grupo ? (
+                <Field className="sm:col-span-6" label="Empresa" dica="em qual empresa a vaga abre">
+                  <Select value={empresaId || ativa} onChange={(event) => setEmpresaId(event.target.value)}>
+                    {empresas.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nome}</option>)}
+                  </Select>
+                </Field>
+              ) : null}
               <Field className="sm:col-span-4" label="Cargo" erro={campos.cargo}>
                 <Input autoFocus maxLength={180} placeholder={tipo === "1" ? "Ex.: Estagiário administrativo" : "Ex.: Auxiliar administrativo"} value={valores.cargo} onChange={mudar("cargo")} aria-invalid={Boolean(campos.cargo)} />
               </Field>

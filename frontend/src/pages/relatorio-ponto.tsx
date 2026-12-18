@@ -23,7 +23,7 @@ export function Saldo({ minutos, className = "" }: { minutos: number | null | un
 }
 
 type LinhaRelatorio = {
-  id_candidato: string; nome: string; cargo: string; departamento: string; jornada: string; modalidade: string; situacao: string;
+  id_candidato: string; nome: string; empresa?: string; cargo: string; departamento: string; jornada: string; modalidade: string; situacao: string;
   feitos: number; previstos: number; saldo: number; saldoTotal: number | null; noturnos?: number;
   diasTrabalhados: number; faltas: number; incompletas: number; atestados: number; almocoPerto: number; estagioAcima: boolean; foraDoLocal?: number; semLocal?: number;
 };
@@ -144,7 +144,7 @@ export function RelatorioPonto() {
                         <tr key={linha.id_candidato}>
                           <td>
                             <Link to={linkPessoa(linha)} className="font-semibold text-link hover:underline">{linha.nome}</Link>
-                            <div className="text-xs text-muted">{[linha.cargo, linha.modalidade].filter(Boolean).join(" · ")}</div>
+                            <div className="text-xs text-muted">{[linha.empresa, linha.cargo, linha.modalidade].filter(Boolean).join(" · ")}</div>
                           </td>
                           <td className="text-sm text-muted">{linha.jornada || "—"}</td>
                           <td className="tabular-nums">{linha.diasTrabalhados}</td>
@@ -167,7 +167,7 @@ export function RelatorioPonto() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold text-link">{linha.nome}</p>
-                        <p className="text-xs text-muted">{[linha.cargo, linha.jornada].filter(Boolean).join(" · ")}</p>
+                        <p className="text-xs text-muted">{[linha.empresa, linha.cargo, linha.jornada].filter(Boolean).join(" · ")}</p>
                       </div>
                       <ChevronRight size={16} className="text-subtle" />
                     </div>

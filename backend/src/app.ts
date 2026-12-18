@@ -18,7 +18,9 @@ import { TERMO_VERSAO } from "./lib/cadastro-texto.js";
 import { PortalEmpresaService, type SessaoEmpresa } from "./services/portal-empresa.service.js";
 import { PortalDadosService } from "./services/portal-dados.service.js";
 import { LocalTrabalhoService, exigirLoginDaEmpresa } from "./services/local-trabalho.service.js";
+import { GrupoEmpresasService } from "./services/grupo-empresas.service.js";
 import { localDaBatida } from "./lib/local-batida.js";
+import { emQualquerEmpresa, juntarEmpresas, ordemDoGrupo, type EmpresaDoGrupo } from "./lib/grupo-empresas.js";
 import { PontoColaboradorService } from "./services/ponto-colaborador.service.js";
 import { CadastroPublicoService } from "./services/cadastro-publico.service.js";
 import { RepPService } from "./services/rep-p.service.js";
@@ -81,6 +83,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   const portal = new PortalEmpresaService(db);
   const dados = new PortalDadosService(db, { url: config.INTERNO_API_URL, token: config.SERVICE_TOKEN }, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const ponto = new PontoColaboradorService(db);
+  const grupoEmpresas = new GrupoEmpresasService(db, config.GOOGLE_MAPS_API_KEY ?? "");
   const locais = new LocalTrabalhoService(db, config.GOOGLE_MAPS_API_KEY ?? "", undefined, (mensagem, extra) => app.log.warn(extra ?? {}, mensagem));
   const permissoes = new Perm(db);
   const repP = new RepPService(db, config);
@@ -264,6 +267,36 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     return { success: true, data: { ok: true } };
   });
 
+  // Grupo de empresas: o login vê tudo das empresas ligadas a ele, direto (ver lib/grupo-empresas.ts).
+  const empresasDoLogin = async (request: FastifyRequest): Promise<EmpresaDoGrupo[]> => (await portal.sessao(request.user.sub, request.user.empresaId!)).empresas;
+  const deTodas = async <T extends object>(request: FastifyRequest, buscar: (empresaId: string) => Promise<T[]>, ordenar?: (a: T, b: T) => number) =>
+    juntarEmpresas(await empresasDoLogin(request), request.user.empresaId!, buscar, ordenar);
+  const naDona = async <T>(request: FastifyRequest, fazer: (empresaId: string) => Promise<T>) =>
+    emQualquerEmpresa(await empresasDoLogin(request), request.user.empresaId!, fazer);
+  /** Empresa em que um cadastro novo entra: a escolhida na tela (se for do login) ou a ativa. */
+  const empresaDoCadastro = async (request: FastifyRequest, escolhida: unknown) => {
+    const id = typeof escolhida === "string" ? escolhida.trim() : "";
+    if (!id || id === request.user.empresaId) return request.user.empresaId!;
+    if (!(await empresasDoLogin(request)).some((empresa) => empresa.id === id)) throw new AppError(403, "EMPRESA_NEGADA", "Esta empresa não está vinculada ao seu acesso.");
+    return id;
+  };
+  const porNome = (a: object, b: object) => String((a as { nome?: unknown }).nome ?? "").localeCompare(String((b as { nome?: unknown }).nome ?? ""), "pt-BR");
+
+  // Empresas do grupo: a lista e o cadastro de uma empresa nova, que fica ligada a este login.
+  app.get("/api/v1/empresa/empresas", async (request) => {
+    const empresas = await empresasDoLogin(request);
+    return { success: true, data: await grupoEmpresas.listar(empresas.map((empresa) => empresa.id), request.user.empresaId!) };
+  });
+  app.post("/api/v1/empresa/empresas", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+    const ids = (await empresasDoLogin(request)).map((empresa) => empresa.id);
+    return { success: true, data: await grupoEmpresas.cadastrar(request.user.sub, request.user.empresaId!, ids, request.body) };
+  });
+  // Completar o cadastro (empresa do login com campo faltando ou cadastro antigo de filial): passa a valer como as outras.
+  app.put("/api/v1/empresa/empresas/:id", async (request) => {
+    const ids = (await empresasDoLogin(request)).map((empresa) => empresa.id);
+    return { success: true, data: await grupoEmpresas.completar(request.user.sub, request.user.empresaId!, ids, idDe(request), request.body) };
+  });
+
   app.get("/api/v1/empresa/sessao", async (request) => {
     const sessao = await portal.sessao(request.user.sub, request.user.empresaId!);
     return { success: true, data: { ...sessao, acesso: Perm.resumo(EMPRESA) } };
@@ -310,7 +343,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   // Espelho de ponto (art. 84) de um colaborador no período, em PDF.
   app.get("/api/v1/empresa/ponto/colaborador/:id/espelho", async (request, reply) => {
     const filtro = ler(z.object({ de: z.string(), ate: z.string() }), request.query);
-    const arquivo = await repP.espelhoPdf(request.user.empresaId!, idDe(request), filtro.de, filtro.ate, dados);
+    const arquivo = await naDona(request, (empresaId) => repP.espelhoPdf(empresaId, idDe(request), filtro.de, filtro.ate, dados));
     return reply
       .header("content-type", "application/pdf")
       .header("content-disposition", `attachment; filename="${arquivo.nome}"`)
@@ -339,69 +372,85 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     return { success: true, data: menu };
   });
 
-  app.get("/api/v1/empresa/painel", async (request) => ({
-    success: true,
-    data: await dados.painel(request.user.sub, request.user.empresaId!),
-  }));
+  // Grupo: os números somam todas as empresas; o resto (ponto ligado, responsável) é da empresa ativa.
+  app.get("/api/v1/empresa/painel", async (request) => {
+    const empresas = ordemDoGrupo(await empresasDoLogin(request), request.user.empresaId!);
+    const paineis = await Promise.all(empresas.map((empresa) => dados.painel(request.user.sub, empresa.id)));
+    const [ativa, ...outras] = paineis;
+    if (!ativa) return { success: true, data: await dados.painel(request.user.sub, request.user.empresaId!) };
+    return {
+      success: true,
+      data: {
+        ...ativa,
+        empresas: empresas.length,
+        colaboradoresAtivos: ativa.colaboradoresAtivos + outras.reduce((t, p) => t + p.colaboradoresAtivos, 0),
+        vagasAbertas: ativa.vagasAbertas + outras.reduce((t, p) => t + p.vagasAbertas, 0),
+        contratos: ativa.contratos + outras.reduce((t, p) => t + p.contratos, 0),
+        batidasMes: ativa.batidasMes + outras.reduce((t, p) => t + p.batidasMes, 0),
+      },
+    };
+  });
   app.get("/api/v1/empresa/colaboradores", async (request) => {
     const query = ler(z.object({
       q: z.string().optional(),
       status: z.enum(["ativo", "inativo", "todos"]).optional(),
     }), request.query);
-    return { success: true, data: await dados.colaboradores(request.user.sub, request.user.empresaId!, query.q?.trim() ?? "", query.status ?? "todos") };
+    return { success: true, data: await deTodas(request, (empresaId) => dados.colaboradores(request.user.sub, empresaId, query.q?.trim() ?? "", query.status ?? "todos"), porNome) };
   });
   app.get("/api/v1/empresa/vagas", async (request) => {
     const busca = ler(z.object({ q: z.string().optional() }), request.query).q?.trim() ?? "";
-    return { success: true, data: await dados.vagas(request.user.sub, request.user.empresaId!, busca) };
+    return { success: true, data: await deTodas(request, (empresaId) => dados.vagas(request.user.sub, empresaId, busca)) };
   });
   app.get("/api/v1/empresa/contratados", async (request) => {
     const busca = ler(z.object({ q: z.string().optional() }), request.query).q?.trim() ?? "";
-    return { success: true, data: await dados.contratados(request.user.sub, request.user.empresaId!, busca) };
+    return { success: true, data: await deTodas(request, (empresaId) => dados.contratados(request.user.sub, empresaId, busca), porNome) };
   });
   app.get("/api/v1/empresa/detalhe/:tipo/:id", async (request) => {
     const { tipo, id } = request.params as { tipo: string; id: string };
-    return { success: true, data: await dados.detalhe(request.user.sub, request.user.empresaId!, tipo, id) };
+    return { success: true, data: await naDona(request, (empresaId) => dados.detalhe(request.user.sub, empresaId, tipo, id)) };
   });
-  app.post("/api/v1/empresa/vagas", async (request) => ({ success: true, data: await dados.salvarVaga(request.user.sub, request.user.empresaId!, corpo(request.body), request.user.email) }));
+  app.post("/api/v1/empresa/vagas", async (request) => {
+    const body = corpo(request.body);
+    return { success: true, data: await dados.salvarVaga(request.user.sub, await empresaDoCadastro(request, body.empresaId), body, request.user.email) };
+  });
   app.post("/api/v1/empresa/vagas/:id/cancelar", async (request) => {
     const { id } = request.params as { id: string };
-    return { success: true, data: await dados.cancelarVaga(request.user.sub, request.user.empresaId!, id, request.user.email ?? "") };
+    return { success: true, data: await naDona(request, (empresaId) => dados.cancelarVaga(request.user.sub, empresaId, id, request.user.email ?? "")) };
   });
   app.get("/api/v1/empresa/empresa", async (request) => ({ success: true, data: await dados.empresa(request.user.sub, request.user.empresaId!) }));
-  app.post("/api/v1/empresa/filiais", async (request) => ({ success: true, data: await dados.salvarFilial(request.user.sub, request.user.empresaId!, corpo(request.body)) }));
   app.get("/api/v1/empresa/usuarios", async (request) => ({ success: true, data: await dados.usuarios(request.user.sub, request.user.empresaId!) }));
   // O acesso da empresa ao portal é um só: não se cria outro usuário. Quem ajuda no ponto recebe permissões no app do ponto.
   app.post("/api/v1/empresa/usuarios", async () => {
     throw new AppError(403, "ACESSO_UNICO", "O acesso da empresa ao portal é único. Para alguém ajudar no ponto, dê permissões ao colaborador em Ponto › Permissões.");
   });
   // Permissões que a empresa dá aos colaboradores para cuidarem do ponto de outros pelo app do ponto.
-  app.get("/api/v1/empresa/ponto/permissoes", async (request) => ({ success: true, data: await permissoes.lista(request.user.empresaId!) }));
-  app.get("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await permissoes.configuracao(request.user.empresaId!, idDe(request)) }));
-  app.put("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await permissoes.salvar(request.user.empresaId!, idDe(request), request.body) }));
+  app.get("/api/v1/empresa/ponto/permissoes", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => permissoes.lista(empresaId), porNome) }));
+  app.get("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await naDona(request, (empresaId) => permissoes.configuracao(empresaId, idDe(request))) }));
+  app.put("/api/v1/empresa/ponto/permissoes/:id", async (request) => ({ success: true, data: await naDona(request, (empresaId) => permissoes.salvar(empresaId, idDe(request), request.body)) }));
 
-  app.get("/api/v1/empresa/encaminhamentos", async (request) => ({ success: true, data: await dados.encaminhamentos(request.user.sub, request.user.empresaId!) }));
-  app.get("/api/v1/empresa/documentos", async (request) => ({ success: true, data: await dados.documentos(request.user.sub, request.user.empresaId!) }));
-  app.get("/api/v1/empresa/seguro", async (request) => ({ success: true, data: await dados.seguro(request.user.sub, request.user.empresaId!) }));
-  app.get("/api/v1/empresa/calendario", async (request) => ({ success: true, data: await dados.calendario(request.user.sub, request.user.empresaId!) }));
-  app.get("/api/v1/empresa/holerites", async (request) => ({ success: true, data: await dados.holerites(request.user.sub, request.user.empresaId!) }));
+  app.get("/api/v1/empresa/encaminhamentos", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => dados.encaminhamentos(request.user.sub, empresaId)) }));
+  app.get("/api/v1/empresa/documentos", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => dados.documentos(request.user.sub, empresaId)) }));
+  app.get("/api/v1/empresa/seguro", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => dados.seguro(request.user.sub, empresaId)) }));
+  app.get("/api/v1/empresa/calendario", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => dados.calendario(request.user.sub, empresaId)) }));
+  app.get("/api/v1/empresa/holerites", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => dados.holerites(request.user.sub, empresaId)) }));
   // Contestação do valor da fatura: a empresa aponta as linhas do relatório e o motivo; a DNA Work responde no interno.
-  app.get("/api/v1/empresa/faturas/:id/contestacoes", async (request) => ({ success: true, data: await contestacao.daFatura(request.user.empresaId!, idDe(request)) }));
+  app.get("/api/v1/empresa/faturas/:id/contestacoes", async (request) => ({ success: true, data: await naDona(request, (empresaId) => contestacao.daFatura(empresaId, idDe(request))) }));
   app.post("/api/v1/empresa/faturas/:id/contestacoes", async (request) => {
     const body = ler(z.object({
       motivo: z.string().max(4000),
       valorEsperado: z.number().nonnegative().nullable().optional(),
       linhas: z.array(z.object({ indice: z.number().int().min(0).max(1000), comentario: z.string().max(1000).optional(), valorSugerido: z.number().nonnegative().max(1_000_000).nullable().optional() })).max(400).optional(),
     }), request.body);
-    return { success: true, data: await contestacao.criar(request.user.empresaId!, request.user.sub, idDe(request), body) };
+    return { success: true, data: await naDona(request, (empresaId) => contestacao.criar(empresaId, request.user.sub, idDe(request), body)) };
   });
   // Relatório "Em conferência" aprovado pela empresa: o boleto (e a nota) sai na hora pelo interno.
-  app.post("/api/v1/empresa/faturas/:id/aprovar", async (request) => ({ success: true, data: await dados.aprovarFatura(request.user.sub, request.user.empresaId!, idDe(request), request.user.email) }));
-  app.get("/api/v1/empresa/contestacoes", async (request) => ({ success: true, data: await contestacao.doEmpresa(request.user.empresaId!) }));
+  app.post("/api/v1/empresa/faturas/:id/aprovar", async (request) => ({ success: true, data: await naDona(request, (empresaId) => dados.aprovarFatura(request.user.sub, empresaId, idDe(request), request.user.email)) }));
+  app.get("/api/v1/empresa/contestacoes", async (request) => ({ success: true, data: await deTodas(request, (empresaId) => contestacao.doEmpresa(empresaId)) }));
   // Nota fiscal da fatura: ?baixar=1 baixa; sem ele abre no navegador.
   app.get("/api/v1/empresa/faturas/:id/notas/:nota/pdf", async (request, reply) => {
     const { id, nota } = ler(z.object({ id: z.string().max(60), nota: z.string().max(60) }), request.params);
     const baixar = (request.query as { baixar?: string } | undefined)?.baixar === "1";
-    const arquivo = await dados.pdfDaNota(request.user.sub, request.user.empresaId!, id, nota);
+    const arquivo = await naDona(request, (empresaId) => dados.pdfDaNota(request.user.sub, empresaId, id, nota));
     return reply
       .header("content-type", "application/pdf")
       .header("content-disposition", `${baixar ? "attachment" : "inline"}; filename="${arquivo.nome}"`)
@@ -410,7 +459,11 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   });
   app.get("/api/v1/empresa/faturas", async (request) => {
     const situacao = ler(z.object({ situacao: z.enum(["aberta", "paga", "todas"]).optional() }), request.query).situacao ?? "aberta";
-    return { success: true, data: await dados.faturas(request.user.sub, request.user.empresaId!, situacao) };
+    return {
+      success: true,
+      data: await deTodas(request, (empresaId) => dados.faturas(request.user.sub, empresaId, situacao),
+        (a, b) => String(b.vencimento ?? "").localeCompare(String(a.vencimento ?? ""))),
+    };
   });
 
   /**
@@ -433,7 +486,12 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     return { usuarioId: gestor.usuarioEmpresa, empresaId: gestor.empresaId, acesso: gestor.acesso };
   };
   type Guarda = (request: FastifyRequest, c: Contexto) => Promise<void> | void;
-  const rotaDoPonto = (metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: string, guarda: Guarda, executar: (request: FastifyRequest, c: Contexto) => Promise<unknown>) => {
+  /**
+   * Grupo (só no login da empresa): "lista" junta as empresas do login; uma função junta respostas que não são lista;
+   * caminho com ":id" procura o registro em cada empresa do login. O gestor do app do ponto fica só na empresa dele.
+   */
+  type Grupo = "lista" | ((partes: Array<{ empresa: EmpresaDoGrupo; dado: unknown }>) => unknown);
+  const rotaDoPonto = (metodo: "GET" | "POST" | "PUT" | "DELETE", caminho: string, guarda: Guarda, executar: (request: FastifyRequest, c: Contexto) => Promise<unknown>, grupo?: Grupo) => {
     for (const [base, contexto] of [["/api/v1/empresa", daEmpresa], ["/api/v1/ponto/gestao", doGestor]] as const) {
       app.route({
         method: metodo,
@@ -441,6 +499,18 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
         handler: async (request) => {
           const c = await contexto(request);
           if (c.acesso.limitado) await guarda(request, c);
+          if (contexto !== daEmpresa) return { success: true, data: await executar(request, c) };
+          const empresas = await empresasDoLogin(request);
+          // Cadastro novo: entra na empresa escolhida na tela (empresaId no corpo), se for do login.
+          const escolhida = metodo === "POST" && !caminho.includes("/:") ? (request.body as { empresaId?: unknown } | undefined)?.empresaId : undefined;
+          if (escolhida) c.empresaId = await empresaDoCadastro(request, escolhida);
+          const naEmpresa = (empresaId: string) => executar(request, { ...c, empresaId });
+          if (grupo === "lista") return { success: true, data: await juntarEmpresas(empresas, c.empresaId, async (id) => (await naEmpresa(id)) as object[]) };
+          if (grupo && empresas.length > 1) {
+            const partes = await Promise.all(ordemDoGrupo(empresas, c.empresaId).map(async (empresa) => ({ empresa, dado: await naEmpresa(empresa.id) })));
+            return { success: true, data: grupo(partes) };
+          }
+          if (caminho.includes("/:id")) return { success: true, data: await emQualquerEmpresa(empresas, c.empresaId, naEmpresa) };
           return { success: true, data: await executar(request, c) };
         },
       });
@@ -470,7 +540,7 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   // Jornada de trabalho = dias de trabalho + horário de cada dia (escala e carga horária num cadastro só).
   const verAlgo: Guarda = (_r, c) => qualquer(c, ["ver", "cadastro", "empresa"]);
   const soEmpresa: Guarda = (_r, c) => Perm.exigir(c.acesso, "empresa");
-  rotaDoPonto("GET", "/jornadas", verAlgo, (_r, c) => dados.jornadas(c.usuarioId, c.empresaId));
+  rotaDoPonto("GET", "/jornadas", verAlgo, (_r, c) => dados.jornadas(c.usuarioId, c.empresaId), "lista");
   rotaDoPonto("GET", "/jornadas/:id", verAlgo, (r, c) => dados.jornada(c.usuarioId, c.empresaId, idDe(r)));
   rotaDoPonto("POST", "/jornadas", soEmpresa, (r, c) => dados.salvarJornadaEmpresa(c.usuarioId, c.empresaId, corpo(r.body)));
   // Gestor com "empresa" limitada: não mexe na jornada que ele mesmo usa nem numa que vale para gente fora do alcance dele
@@ -491,7 +561,10 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   };
   rotaDoPonto("PUT", "/jornadas/:id", jornadaDoGestor, (r, c) => dados.salvarJornadaEmpresa(c.usuarioId, c.empresaId, corpo(r.body), idDe(r)));
   rotaDoPonto("DELETE", "/jornadas/:id", jornadaDoGestor, (r, c) => dados.excluirJornada(c.usuarioId, c.empresaId, idDe(r)));
-  rotaDoPonto("GET", "/feriados", verAlgo, (r, c) => dados.feriados(c.usuarioId, c.empresaId, (r.query as { ano?: string }).ano));
+  rotaDoPonto("GET", "/feriados", verAlgo, (r, c) => dados.feriados(c.usuarioId, c.empresaId, (r.query as { ano?: string }).ano), (partes) => {
+    const [primeira] = partes as Array<{ empresa: EmpresaDoGrupo; dado: { cadastrados: object[] } }>;
+    return { ...primeira.dado, cadastrados: (partes as typeof primeira[]).flatMap(({ empresa, dado }) => dado.cadastrados.map((feriado) => ({ ...feriado, empresa: empresa.nome, empresaId: empresa.id }))) };
+  });
   rotaDoPonto("POST", "/feriados", soEmpresa, (r, c) => dados.salvarFeriado(c.usuarioId, c.empresaId, corpo(r.body)));
   rotaDoPonto("DELETE", "/feriados/:id", soEmpresa, (r, c) => dados.excluirFeriado(c.usuarioId, c.empresaId, idDe(r)));
 
@@ -500,7 +573,9 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
     const lista = await dados.solicitacoesPonto(c.usuarioId, c.empresaId, situacao ?? "pendentes", Perm.alcance(c.acesso, "solicitacoes"));
     // Os pedidos do próprio colaborador não aparecem para ele aprovar: vão para a empresa.
     return c.acesso.limitado ? lista.filter((pedido) => String(pedido.id_candidato) !== c.acesso.eu) : lista;
-  });
+  }, (partes) => partes
+    .flatMap(({ empresa, dado }) => (dado as Array<{ situacao: string; dataIso: string }>).map((pedido) => ({ ...pedido, empresa: empresa.nome, empresaId: empresa.id })))
+    .sort((a, b) => (a.situacao === "Pendente" ? 0 : 1) - (b.situacao === "Pendente" ? 0 : 1) || b.dataIso.localeCompare(a.dataIso)));
   const resposta = z.object({ aprovar: z.boolean(), resposta: z.string().max(255).optional() });
   const idNumero = z.object({ id: z.coerce.number().int().positive() });
   rotaDoPonto("POST", "/ponto/solicitacoes/:id", async (r, c) => {
@@ -524,6 +599,12 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   rotaDoPonto("GET", "/ponto/relatorio", (_r, c) => Perm.exigir(c.acesso, "ver"), (r, c) => {
     const periodo = ler(z.object({ de: z.string().optional(), ate: z.string().optional() }), r.query);
     return dados.relatorioPonto(c.usuarioId, c.empresaId, periodo.de, periodo.ate, Perm.alcance(c.acesso, "ver"));
+  }, (partes) => {
+    const [primeira] = partes as Array<{ empresa: EmpresaDoGrupo; dado: { de: string; ate: string; linhas: object[] } }>;
+    return {
+      ...primeira.dado,
+      linhas: (partes as typeof primeira[]).flatMap(({ empresa, dado }) => dado.linhas.map((linha) => ({ ...linha, empresa: empresa.nome, empresaId: empresa.id }))).sort(porNome),
+    };
   });
   // Configuração do ponto de uma pessoa (:id = id_candidato, o mesmo da tela do relatório).
   rotaDoPonto("GET", "/ponto/colaborador/:id/configuracao", (r, c) => { qualquer(c, ["ver", "cadastro", "empresa"]); noAlcance(r, c, ["ver", "cadastro", "empresa"]); },
@@ -544,7 +625,9 @@ export async function buildEmpresaApp(config: EmpresaConfig, db: Pool): Promise<
   rotaDoPonto("GET", "/ponto/colaboradores", (_r, c) => qualquer(c, ["ver", "cadastro", "empresa"]), (r, c) => {
     const query = ler(z.object({ q: z.string().optional(), status: z.enum(["ativo", "inativo", "todos"]).optional() }), r.query);
     return dados.colaboradoresPonto(c.usuarioId, c.empresaId, query.q?.trim() ?? "", query.status ?? "todos", Perm.alcanceDeQualquer(c.acesso, ["ver", "cadastro", "empresa"]));
-  });
+  }, (partes) => partes
+    .flatMap(({ empresa, dado }) => (dado as object[]).map((linha) => ({ ...linha, empresa: empresa.nome, empresaId: empresa.id })))
+    .sort(porNome));
   rotaDoPonto("GET", "/ponto/colaborador/:id", (r, c) => { qualquer(c, ["ver", "cadastro", "empresa"]); noAlcance(r, c, ["ver", "cadastro", "empresa"]); }, async (r, c) => {
     const periodo = ler(z.object({ de: z.string().optional(), ate: z.string().optional() }), r.query);
     const id = idDe(r);

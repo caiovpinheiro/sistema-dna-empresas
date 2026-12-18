@@ -2592,28 +2592,7 @@ export class PortalDadosService {
       select coalesce(nome_fantasia, razao_social) as nome, razao_social, cnpj, email, telefone, cidade, uf, responsavel
       from dna_work.empresa where id_empresa = $1
     `, [empresaId]);
-    const filiais = await this.db.query(`
-      select coalesce(nome_fantasia, razao_social) as nome, cnpj, cidade
-      from dna_work.empresa where matriz = $1 order by nome
-    `, [empresaId]);
-    return { ...(atual.rows[0] ?? {}), filiais: filiais.rows };
-  }
-
-  async salvarFilial(usuarioId: string, empresaId: string, body: Record<string, string>) {
-    await this.garantir(usuarioId, empresaId);
-    const id = crypto.randomUUID();
-    const nome = (body.nome ?? "").trim().slice(0, 255);
-    if (nome.length < 2) throw new AppError(422, "NOME_CURTO", "Informe o nome da filial.");
-    // Toda empresa do portal leva sede 10 e usa_asaas 1. A filial não tem endereço no formulário, então não vai para
-    // public.empresa (sem latitude/longitude); o faturamento a agrupa pela matriz.
-    await this.db.query(`
-      insert into dna_work.empresa (
-        id_empresa, nome_fantasia, razao_social, cnpj, email, cidade, matriz, tipo_empresa, status,
-        sede, usa_asaas, usa_agente, razao_sem_acento, fantasia_sem_acento
-      )
-      values ($1,$2,$2,$3,$4,$5,$6,2,1,$7,$8,1,$9,$9)
-    `, [id, nome, body.cnpj || null, body.email || null, body.cidade || null, empresaId, SEDE_DNA, USA_ASAAS, semAcento(nome)]);
-    return { id };
+    return atual.rows[0] ?? {};
   }
 
   async usuarios(usuarioId: string, empresaId: string) {

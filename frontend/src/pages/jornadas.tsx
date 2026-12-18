@@ -14,6 +14,9 @@ export type Horario = {
 };
 export type Jornada = {
   id: number;
+  /** Grupo de empresas: de qual empresa é a jornada. */
+  empresa?: string;
+  empresaId?: string;
   nome: string;
   /** "1" estágio, "2" CLT, "" nas escalas antigas. */
   modalidade: string;

@@ -25,11 +25,20 @@ export function Janela({ titulo, descricao, aberta, onFechar, larga = false, chi
     const anterior = document.activeElement as HTMLElement | null;
     const rolagem = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    // Primeiro campo do formulário (ou o botão de fechar) recebe o foco.
-    const primeiro = caixa.current?.querySelector<HTMLElement>("input, select, textarea") ?? caixa.current?.querySelector<HTMLElement>("button");
+    // Primeiro campo que dá para mudar (somente leitura fica de fora) ou o botão de fechar recebe o foco.
+    const primeiro = caixa.current?.querySelector<HTMLElement>("input:not([readonly]):not([disabled]), select:not([disabled]), textarea:not([readonly])")
+      ?? caixa.current?.querySelector<HTMLElement>("button");
     primeiro?.focus();
     const tecla = (event: KeyboardEvent) => {
       if (event.key === "Escape") fechar.current();
+      // Tab fica dentro da janela: do último volta ao primeiro (e Shift+Tab ao contrário), sem ir para a página de trás.
+      if (event.key !== "Tab" || !caixa.current) return;
+      const focaveis = [...caixa.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")];
+      if (!focaveis.length) return;
+      const [inicio, fim] = [focaveis[0], focaveis[focaveis.length - 1]];
+      const atual = document.activeElement;
+      if (event.shiftKey && (atual === inicio || !caixa.current.contains(atual))) { event.preventDefault(); fim.focus(); }
+      else if (!event.shiftKey && (atual === fim || !caixa.current.contains(atual))) { event.preventDefault(); inicio.focus(); }
     };
     window.addEventListener("keydown", tecla);
     return () => {

@@ -2,7 +2,7 @@ import { SECOES_TERMOS } from "./termos-texto.js";
 
 export const TERMO_VERSAO = "2026-12-07";
 
-const UFS = new Set(["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"]);
+export const UFS = new Set(["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"]);
 
 export type Modalidade = "clt" | "estagio";
 
@@ -78,7 +78,7 @@ export function limparTexto(valor: unknown, maximo: number): string {
   return textoBruto(valor).slice(0, maximo);
 }
 
-function textoBruto(valor: unknown): string {
+export function textoBruto(valor: unknown): string {
   return String(valor ?? "")
     .replace(/[\u0000-\u001F\u007F]/g, "")
     .replace(/\s+/g, " ")
